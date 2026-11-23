@@ -22,7 +22,7 @@ void pulse::protectSession(PlayLayer* p) { if(p) { guarded=p; p->m_isTestMode=tr
 class $modify(PulseClock,GJBaseGameLayer) {
     void update(float dt) {
         auto play=PlayLayer::get();
-        if (play==this && assisted(play)) dt*=Config::get().speed/100.f;
+        if (static_cast<GJBaseGameLayer*>(play)==this && assisted(play)) dt*=Config::get().speed/100.f;
         GJBaseGameLayer::update(dt);
     }
 };
