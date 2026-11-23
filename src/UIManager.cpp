@@ -6,98 +6,119 @@
 using namespace geode::prelude;
 using pulse::Config;
 namespace {
-constexpr char const* pages[]={"Gameplay","Noclip","Visuals","Discord","Practice","Settings"};
+using namespace pulse;
 constexpr char const* keys[]={"Unbound","F6","F7","F8"};
+constexpr ccColor3B teal{90,224,215}, pale{221,230,239}, muted{151,171,193};
 class Console final : public Popup {
     CCNode* content=nullptr;
     CCMenu* buttons=nullptr;
-    CCLabelBMFont* readout=nullptr;
-    Slider* slider=nullptr;
-    int page=0;
-    bool closing=false;
-    CCLabelBMFont* label(std::string const& text,float x,float y,float scale,ccColor3B color) {
+    bool hudPage=false,closing=false;
+    struct Range { Slider* slider; CCLabelBMFont* label; int* field; int lo,hi; };
+    std::vector<Range> ranges;
+    static CCLabelBMFont* caption(CCNode* parent,std::string const& text,float x,float y,
+                                  float scale,ccColor3B color,float maxWidth) {
         auto l=CCLabelBMFont::create(text.c_str(),"bigFont.fnt");
-        l->setScale(scale); l->setColor(color); l->setAnchorPoint({0,.5f});
-        l->setPosition({x,y}); content->addChild(l); return l;
+        l->setScale(std::min(scale,maxWidth/std::max(1.f,l->getContentWidth())));
+        l->setColor(color); l->setAnchorPoint({0,.5f}); l->setPosition({x,y}); parent->addChild(l);
+        return l;
     }
-    void button(std::string text,float x,float y,int tag,bool accent=false) {
-        auto l=CCLabelBMFont::create(text.c_str(),"bigFont.fnt");
-        l->setScale(.36f); l->setColor(accent?ccColor3B{90,224,235}:ccColor3B{188,202,215});
-        auto b=CCMenuItemSpriteExtra::create(l,this,menu_selector(Console::action));
-        b->setTag(tag); b->setAnchorPoint({0,.5f}); b->setPosition({x,y}); buttons->addChild(b);
+    static void panel(CCNode* parent,float x,float y,float width,float height,ccColor4F fill) {
+        auto node=CCDrawNode::create();
+        CCPoint corners[]={{x,y},{x+width,y},{x+width,y+height},{x,y+height}};
+        node->drawPolygon(corners,4,fill,0,fill);
+        parent->addChild(node);
     }
-    void row(char const* name,int y,bool value,int tag) {
-        label(name,122,y,.39f,{226,231,236});
-        auto track=CCDrawNode::create();
-        track->drawSegment({319.f,float(y)},{353.f,float(y)},7.f,value?ccColor4F{.07f,.29f,.32f,1}:ccColor4F{.17f,.20f,.24f,1});
-        content->addChild(track);
-        button(value?"ON":"OFF",325,y,tag,value);
+    void button(std::string const& name,float x,float y,float width,int tag,bool active=false) {
+        auto face=CCNode::create(); face->setContentSize({width,15});
+        panel(face,0,0,width,15,active?ccColor4F{.10f,.23f,.26f,1}:ccColor4F{.14f,.17f,.22f,1});
+        caption(face,name,4,7.5f,.30f,active?teal:pale,width-8);
+        auto item=CCMenuItemSpriteExtra::create(face,this,menu_selector(Console::action));
+        item->setTag(tag); item->setPosition({x+width/2,y}); buttons->addChild(item);
     }
-    void range(char const* name,int y,int value,int lo,int hi) {
-        label(name,122,y,.36f,{185,198,210});
-        readout=label(std::to_string(value),317,y,.38f,{90,224,235});
-        slider=Slider::create(this,menu_selector(Console::slide),.68f);
-        slider->setPosition({229,static_cast<float>(y-26)});
-        slider->setValue(float(value-lo)/(hi-lo)); content->addChild(slider);
+    void card(int col,char const* title) {
+        float x=9+col*146;
+        panel(content,x,11,140,176,{.09f,.115f,.15f,1});
+        panel(content,x,165,140,22,{.12f,.175f,.22f,1});
+        caption(content,title,x+6,176,.40f,teal,127);
+    }
+    void row(int col,int index,char const* name,int tag,bool enabled) {
+        button(std::string(enabled?"[+]  ":"[-]  ")+name,13+146*col,153-18*index,132,tag,enabled);
+    }
+    void range(int col,float y,char const* name,int& val,int lo,int hi) {
+        float x=15+col*146;
+        caption(content,name,x,y,.28f,muted,94);
+        auto readout=caption(content,std::to_string(val),x+98,y,.29f,teal,31);
+        auto slider=Slider::create(this,menu_selector(Console::slide),.51f);
+        slider->setPosition({x+65,y-13}); slider->setValue(float(val-lo)/(hi-lo));
+        content->addChild(slider); ranges.push_back({slider,readout,&val,lo,hi});
     }
     void slide(CCObject*) {
-        auto& c=Config::get();
-        int lo=page==0?25:page==2?200:1, hi=page==0?200:page==2?500:100;
-        int value=static_cast<int>(std::lround(lo+(hi-lo)*slider->getValue()));
-        (page==0?c.speed:page==2?c.duration:c.threshold)=value;
-        readout->setString(std::to_string(value).c_str()); c.save();
+        for(auto& r:ranges) {
+            int v=static_cast<int>(std::lround(r.lo+(r.hi-r.lo)*r.slider->getValue()));
+            if(v!=*r.field) { *r.field=v; r.label->setString(std::to_string(v).c_str()); }
+        }
+        Config::get().save();
     }
     void render() {
-        content->removeAllChildrenWithCleanup(true);
-        buttons=CCMenu::create();
-        buttons->setPosition({0,0}); content->addChild(buttons,3);
-        auto ink=CCDrawNode::create();
-        ink->drawSegment({107,19},{107,193},.48f,{.32f,.50f,.56f,.5f});
-        ink->drawSegment({9.f,158.f-24*page-5},{9.f,158.f-24*page+5},1.2f,{.3f,.9f,.93f,1});
-        content->addChild(ink);
-        readout=nullptr; slider=nullptr;
-        label("PULSE",15,196,.68f,{91,231,236});
-        for(int i=0;i<6;++i) button(pages[i],15,158-24*i,i,i==page);
-        label(pages[page],122,194,.62f,{244,248,250});
+        ranges.clear(); content->removeAllChildrenWithCleanup(true);
+        buttons=CCMenu::create(); buttons->setPosition({0,0}); content->addChild(buttons,3);
+        caption(content,"PULSE",11,204,.52f,teal,80);
+        button("Tool desk",244,203,86,1,!hudPage);
+        button("HUD studio",334,203,102,2,hudPage);
         auto& c=Config::get();
-        switch(page) {
-        case 0:
-            row("Run HUD",148,c.hud,10);
-            range("Simulation speed (%)",109,c.speed,25,200);
-            label("100 = normal speed",122,47,.31f,{157,175,191}); break;
-        case 1:
-            row("Prevent deaths",148,c.noclip,11);
-            row("Collision outlines",111,c.contact,12);
-            label("Assisted progress is withheld until exit.",122,59,.27f,{157,175,191}); break;
-        case 2:
-            row("Live hitboxes",154,c.live,13); row("Actual death outline",124,c.death,14);
-            range("Outline duration (ms)",85,c.duration,200,500); break;
-        case 3:
-            row("Auto-deafen",154,c.audio,15); row("Restore on exit / death",124,c.restore,16);
-            range("Trigger at (%)",87,c.threshold,1,100);
-            label("Bind F10 to Toggle Deafen in Discord.",122,30,.28f,{157,175,191}); break;
-        case 4:
-            button("Next start position",122,151,18,true);
-            button("Toggle practice music sync",122,110,19,true);
-            label("Practice controls apply to the current level.",122,64,.27f,{157,175,191}); break;
-        case 5:
-            button(std::string("Noclip key   ")+keys[c.key],122,149,17,true);
-            button("Reset settings",122,104,20);
-            label("Tab opens and closes Pulse.",122,60,.32f,{157,175,191}); break;
+        if(!hudPage) {
+            card(0,"Run tools"); card(1,"Visual effects"); card(2,"Discord + setup");
+            row(0,0,"Noclip",11,c.noclip);
+            range(0,133,"Game speed (%)",c.speed,25,200);
+            button("Next start position",13,94,132,18);
+            button("Practice music sync",13,76,132,19);
+            button("Restart attempt",13,58,132,30);
+            button("Practice / normal mode",13,40,132,31);
+            button("Normal speed (100%)",13,22,132,32);
+            row(1,0,"Live hitboxes",13,c.live); row(1,1,"Collision outlines",12,c.contact);
+            row(1,2,"Actual death outlines",14,c.death); row(1,3,"Suppress shake",21,c.quietShake);
+            row(1,4,"Hide death effect",22,c.quietDeath); row(1,5,"Hide spawn effect",23,c.quietSpawn);
+            row(1,6,"Hide spider dash",24,c.quietSpider);
+            range(1,32,"Flash time (ms)",c.duration,200,500);
+            row(2,0,"Auto-deafen",15,c.audio); row(2,1,"Auto-undeafen",16,c.restore);
+            range(2,113,"Deafen at (%)",c.threshold,1,100);
+            caption(content,"Discord bind: F10",305,75,.28f,muted,129);
+            button(std::string("Noclip key: ")+keys[c.key],305,54,132,17);
+            button("Reset settings",305,27,132,20);
+        } else {
+            card(0,"Run labels"); card(1,"Performance"); card(2,"Session");
+            for(int i=0;i<Count;++i) {
+                float x=13+146*(i/4),y=151-22*(i%4);
+                button(metricNames[i],x,y,86,100+i,c.visible&(1<<i));
+                button(anchors[c.anchor[i]],x+88,y,44,200+i);
+            }
+            row(0,6,"Show HUD",10,c.hud);
+            range(1,52,"Label size (%)",c.hudScale,60,140);
+            range(2,52,"Opacity (%)",c.hudOpacity,25,100);
+            caption(content,"Click position to move a label",13,26,.24f,muted,132);
         }
     }
     void action(CCObject* sender) {
         auto tag=static_cast<CCNode*>(sender)->getTag();
-        if(tag<6) { page=tag; render(); return; }
-        auto& c=Config::get();
-        switch(tag) {
+        auto& c=Config::get(); auto p=PlayLayer::get();
+        if(tag==1 || tag==2) { hudPage=tag==2; render(); return; }
+        if(tag>=200 && tag<200+Count) {
+            auto& a=c.anchor[tag-200]; a=(a+1)%6;
+        } else if(tag>=100 && tag<100+Count) {
+            c.visible^=1<<(tag-100);
+        } else switch(tag) {
         case 10:c.hud=!c.hud;break; case 11:c.noclip=!c.noclip;break;
         case 12:c.contact=!c.contact;break; case 13:c.live=!c.live;break;
         case 14:c.death=!c.death;break; case 15:c.audio=!c.audio;break;
         case 16:c.restore=!c.restore;break; case 17:c.key=(c.key+1)%4;break;
-        case 18:pulse::nextStart(PlayLayer::get());break;
-        case 19:if(auto p=PlayLayer::get();p && p->m_isPracticeMode) p->toggleMusicInPractice();break;
+        case 18:pulse::nextStart(p);break;
+        case 19:if(p && p->m_isPracticeMode) p->toggleMusicInPractice();break;
         case 20:c=Config{};break;
+        case 21:c.quietShake=!c.quietShake;break; case 22:c.quietDeath=!c.quietDeath;break;
+        case 23:c.quietSpawn=!c.quietSpawn;break; case 24:c.quietSpider=!c.quietSpider;break;
+        case 30:if(p && !p->m_levelEndAnimationStarted) p->resetLevel();break;
+        case 31:if(p && !p->m_levelEndAnimationStarted) p->togglePracticeMode(!p->m_isPracticeMode);break;
+        case 32:c.speed=100;break;
         }
         c.save(); render();
     }
@@ -106,13 +127,15 @@ public:
     void onClose(CCObject*) override {
         if(closing) return;
         closing=true; buttons->setEnabled(false);
-        m_mainLayer->runAction(CCSequence::create(CCScaleTo::create(.09f,.94f),
+        m_mainLayer->runAction(CCSequence::create(CCScaleTo::create(.09f,m_mainLayer->getScale()*.94f),
             CCCallFunc::create(this,callfunc_selector(Console::finishClose)),nullptr));
     }
     static Console* make() {
         auto p=new Console;
-        if(!p->init(380,216)) { delete p; return nullptr; }
-        p->autorelease(); p->setID("pulse-console"); p->m_bgSprite->setColor({31,39,49});
+        if(!p->init(450,220)) { delete p; return nullptr; }
+        p->autorelease();
+        auto win=CCDirector::get()->getWinSize();
+        p->m_mainLayer->setScale(std::min({1.f,(win.width-12)/450.f,(win.height-12)/220.f})); p->setID("pulse-console"); p->m_bgSprite->setColor({31,39,49});
         p->content=CCNode::create(); p->content->setPosition({0,0});
         p->m_mainLayer->addChild(p->content,2); p->render(); return p;
     }

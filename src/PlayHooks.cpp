@@ -1,4 +1,6 @@
 #include "Practice.hpp"
+#include <chrono>
+#include <deque>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/GJGameLevel.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -9,6 +11,11 @@
 using namespace geode::prelude;
 using namespace pulse;
 namespace {
+using Clock=std::chrono::steady_clock;
+std::deque<Clock::time_point> clicks;
+void expireClicks(Clock::time_point now) {
+    while(!clicks.empty() && now-clicks.front()>=std::chrono::seconds(1)) clicks.pop_front();
+}
 PlayLayer* guarded=nullptr;
 bool assisted(PlayLayer* p) {
     auto& c=Config::get();
@@ -20,6 +27,12 @@ bool assisted(PlayLayer* p) {
 // Scale only the active gameplay layer's simulation delta.
 void pulse::protectSession(PlayLayer* p) { if(p) { guarded=p; p->m_isTestMode=true; } }
 class $modify(PulseClock,GJBaseGameLayer) {
+    void handleButton(bool down,int button,bool first) {
+        if(down && button==1 && static_cast<GJBaseGameLayer*>(PlayLayer::get())==this) {
+            auto now=Clock::now(); expireClicks(now); clicks.push_back(now);
+        }
+        GJBaseGameLayer::handleButton(down,button,first);
+    }
     void update(float dt) {
         auto play=PlayLayer::get();
         if (static_cast<GJBaseGameLayer*>(play)==this && assisted(play)) dt*=Config::get().speed/100.f;
@@ -39,7 +52,11 @@ class $modify(PulsePlay,PlayLayer) {
         CCDrawNode* marks=nullptr;
         bool enabledDebug=false;
         unsigned attempt=0;
-        CCLabelBMFont* label=nullptr;
+        std::array<CCLabelBMFont*,Count> labels{};
+        Clock::time_point entered=Clock::now(), attemptStart=entered, sampleTime=entered;
+        unsigned baseFrame=0, sampleFrame=0;
+        bool timing=false;
+        float fps=0,best=0;
         float remaining=0, hudClock=1;
         bool finished=false, usedNoclip=false;
     };
@@ -90,22 +107,58 @@ class $modify(PulsePlay,PlayLayer) {
             if(m_isDebugDrawEnabled) toggleDebugDraw();
             f.enabledDebug=false;
         }
-        if(!f.label && m_uiLayer) {
-            f.label=CCLabelBMFont::create("","bigFont.fnt");
-            f.label->setAnchorPoint({0,1}); f.label->setScale(.30f);
-            f.label->setPosition({7,CCDirector::get()->getWinSize().height-8});
-            m_uiLayer->addChild(f.label,500);
+        auto now=Clock::now();
+        auto director=CCDirector::get();
+        unsigned frame=director->getTotalFrames();
+        if(!f.timing) { f.baseFrame=f.sampleFrame=frame; f.timing=true; }
+        double elapsed=std::chrono::duration<double>(now-f.sampleTime).count();
+        if(elapsed>=.5) {
+            f.fps=(frame-f.sampleFrame)/elapsed; f.sampleFrame=frame; f.sampleTime=now;
         }
+        float percent=m_isPlatformer?0.f:getCurrentPercent();
+        f.best=std::max(f.best,percent);
         f.hudClock+=dt;
-        if(f.label && f.hudClock>=.1f) {
-            f.hudClock=0;
-            std::string line=guard ? "ASSISTED   " : "";
-            if(c.hud) line+=fmt::format("Try {}   {} deaths   {:.1f}% clean",std::max(1u,f.attempt),f.stats.deaths,f.stats.accuracy());
-            f.label->setString(line.c_str());
+        if(!m_uiLayer || f.hudClock<.1f) return;
+        f.hudClock=0;
+        expireClicks(now);
+        std::array<int,6> rows{};
+        auto size=director->getWinSize();
+        float scale=.30f*c.hudScale/100.f;
+        for(int i=0;i<Count;++i) {
+            auto& label=f.labels[i];
+            bool visible=c.hud && (c.visible&(1<<i)) && (i!=Assisted || guard);
+            if(!visible) { if(label) label->setVisible(false); continue; }
+            if(!label) {
+                label=CCLabelBMFont::create("","bigFont.fnt");
+                m_uiLayer->addChild(label,500);
+            }
+            std::string value;
+            switch(i) {
+                case Attempt:value=fmt::format("Try {}",std::max(1u,f.attempt));break;
+                case Deaths:value=fmt::format("Deaths {}",f.stats.deaths);break;
+                case Accuracy:value=fmt::format("{:.1f}% clean",f.stats.accuracy());break;
+                case Assisted:value="ASSISTED";break;
+                case Progress:value=m_isPlatformer?"Progress --":fmt::format("{:.1f}%",percent);break;
+                case Fps:value=fmt::format("{:.0f} FPS",f.fps);break;
+                case Cps:value=fmt::format("{} CPS",clicks.size());break;
+                case AttemptTime:value=fmt::format("Try {:.1f}s",std::chrono::duration<double>(now-f.attemptStart).count());break;
+                case SessionTime:value=fmt::format("Session {:.0f}s",std::chrono::duration<double>(now-f.entered).count());break;
+                case Position:value=m_player1?fmt::format("X {:.0f}  Y {:.0f}",m_player1->getPositionX(),m_player1->getPositionY()):"Position --";break;
+                case Frames:value=fmt::format("Frame {}",frame-f.baseFrame);break;
+                case Best:value=m_isPlatformer?"Best --":fmt::format("Best {:.1f}%",f.best);break;
+            }
+            int slot=c.anchor[i];
+            float ax=(slot%3)*.5f, ay=slot<3?1.f:0.f;
+            float margin=6+rows[slot]++*36*scale;
+            label->setString(value.c_str()); label->setScale(scale);
+            label->setAnchorPoint({ax,ay}); label->setOpacity(c.hudOpacity*255/100);
+            label->setPosition({6+(size.width-12)*ax,ay?size.height-margin:margin});
+            label->setVisible(true);
         }
     }
     void resetLevel() {
         auto& f=*m_fields.self();
+        clicks.clear(); f.attemptStart=Clock::now(); f.hudClock=1;
         ++f.attempt; f.audio.reset(); f.stats={}; f.finished=false; f.usedNoclip=false; f.remaining=0;
         if(f.marks) f.marks->clear();
         assisted(this);
@@ -128,6 +181,7 @@ class $modify(PulsePlay,PlayLayer) {
     void onQuit() { m_fields->audio.end(); PlayLayer::onQuit(); }
     void onExit() {
         m_fields->audio.end();
+        clicks.clear();
         PlayLayer::onExit();
         if(guarded==this) guarded=nullptr;
     }

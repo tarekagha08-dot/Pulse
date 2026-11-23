@@ -1,10 +1,14 @@
 #pragma once
 #include <Geode/Geode.hpp>
 #include <algorithm>
+#include "HudLayout.hpp"
 namespace pulse {
 struct Config {
-    bool noclip=false, contact=true, death=false, live=false, hud=true, audio=false, restore=true;
+    bool noclip=false, contact=true, death=false, live=false, hud=false, audio=false, restore=true;
     int threshold=70, duration=350, key=0, speed=100;
+    int visible=15, hudScale=100, hudOpacity=90;
+    std::array<int,Count> anchor{};
+    bool quietShake=false,quietDeath=false,quietSpawn=false,quietSpider=false;
     static Config& get() {
         static Config c = [] {
             Config v;
@@ -12,6 +16,12 @@ struct Config {
 #define LOAD(field) v.field=m->getSavedValue<decltype(v.field)>(#field,v.field)
             LOAD(noclip); LOAD(contact); LOAD(death); LOAD(live); LOAD(hud); LOAD(audio); LOAD(restore);
             LOAD(threshold); LOAD(duration); LOAD(key); LOAD(speed);
+            LOAD(visible); LOAD(hudScale); LOAD(hudOpacity);
+            LOAD(quietShake); LOAD(quietDeath); LOAD(quietSpawn); LOAD(quietSpider);
+            for(int i=0;i<Count;++i)
+                v.anchor[i]=std::clamp(m->getSavedValue<int>("hud-anchor-"+std::to_string(i),0),0,5);
+            v.hudScale=std::clamp(v.hudScale,60,140);
+            v.hudOpacity=std::clamp(v.hudOpacity,25,100);
 #undef LOAD
             v.threshold=std::clamp(v.threshold,1,100);
             v.duration=std::clamp(v.duration,200,500);
@@ -26,6 +36,9 @@ struct Config {
 #define SAVE(field) m->setSavedValue(#field,field)
         SAVE(noclip); SAVE(contact); SAVE(death); SAVE(live); SAVE(hud); SAVE(audio); SAVE(restore);
         SAVE(threshold); SAVE(duration); SAVE(key); SAVE(speed);
+        SAVE(visible); SAVE(hudScale); SAVE(hudOpacity);
+        SAVE(quietShake); SAVE(quietDeath); SAVE(quietSpawn); SAVE(quietSpider);
+        for(int i=0;i<Count;++i) m->setSavedValue("hud-anchor-"+std::to_string(i),anchor[i]);
 #undef SAVE
     }
 };
