@@ -3,9 +3,11 @@
 #include <cmath>
 #include <Geode/ui/TextInput.hpp>
 #include "Replay.hpp"
+#include "Keys.hpp"
 #include "Config.hpp"
 #include "Practice.hpp"
 using namespace geode::prelude;
+namespace pulse {void capture(cocos2d::CCNode*,int);}
 using pulse::Config;
 namespace {
 using namespace pulse;
@@ -15,7 +17,8 @@ class Console final : public Popup {
     CCNode* content=nullptr;
     CCMenu* buttons=nullptr;
     int page=0;
-    bool closing=false, captureAlt=false;
+    bool closing=false, captureAlt=false, captureKey=false;
+    int chosenKey=0;
     TextInput* search=nullptr;
     std::string query;
     std::vector<std::pair<std::string,CCLabelBMFont*>> captions;
@@ -94,10 +97,11 @@ class Console final : public Popup {
         captions.clear(); ranges.clear(); content->removeAllChildrenWithCleanup(true);
         buttons=CCMenu::create(); buttons->setPosition({0,0}); content->addChild(buttons,3);
         caption(content,"PULSE",11,204,.42f,accent(),55);
-        button("Level",170,203,60,1,page==0);
-        button("Labels",234,203,60,2,page==1);
-        button("Replay",298,203,60,3,page==2);
-        button("Pulse",362,203,75,4,page==3);
+        button("Level",166,203,46,1,page==0);
+        button("Labels",215,203,49,2,page==1);
+        button("Replay",267,203,50,3,page==2);
+        button("Pulse",320,203,49,4,page==3);
+        button("Bindings",372,203,65,5,page==4);
         auto& c=Config::get();
         if(page==0) {
             card(0,"Run tools"); card(1,"Visual effects"); card(2,"Discord + setup");
@@ -144,7 +148,10 @@ class Console final : public Popup {
             button("Load recording",159,104,132,44);
             row(2,0,"Block live inputs",45,r.block);
             row(2,1,"Auto-save on stop",46,r.autosave);
-        } else {
+            button("Open replay folder",159,85,132,61);
+            button("Clear and new",13,94,132,62);
+            button("Delete saved replay",159,66,132,63);
+        } else if(page==3) {
             card(0,"Interface");card(1,"Shortcuts");card(2,"Cheat safety");
             range(0,148,"Interface scale (%)",c.uiScale,50,140);
             range(0,105,"Animations (ms)",c.animMs,0,700);
@@ -155,14 +162,37 @@ class Console final : public Popup {
             row(2,0,"Manual safe mode",54,c.manualSafe);
             button("Disable assists",305,133,132,55);
             button("Miscellaneous",13,23,132,56);
+            button("Capture screenshot",305,99,132,57);
+            constexpr char const* modes[]={"Save + copy","Clipboard","File"};
+            button(std::string("Mode: ")+modes[c.captureMode],305,81,132,58);
+            button("Open capture folder",305,63,132,59);
+            button("Toggle editor UI",159,95,132,60);
+        } else {
+            card(0,"Key capture");card(1,"Choose feature");card(2,"Confirm actions");
+            button(captureKey?"Press keyboard key...":chosenKey?fmt::format("Chosen: {}",chosenKey):"Choose keybind",13,147,132,70);
+            row(0,2,"Disable in editor",71,c.disableEditorKeys);
+            button("Remove selected key",13,88,132,72);
+            caption(content,"Select key, then feature",13,61,.27f,muted,132);
+            for(int i=0;i<9;++i) {
+                auto name=std::string(shortcuts[i].name);
+                if(c.bindings[i]) name+=fmt::format(" [{}]",c.bindings[i]);
+                button(name,159,153-16*i,132,300+i,c.bindings[i]!=0);
+            }
+            row(2,0,"Restart",73,c.confirmRestart);row(2,1,"Full restart",74,c.confirmFull);
+            row(2,2,"Practice mode",75,c.confirmPractice);row(2,3,"Normal mode",76,c.confirmNormal);
+            row(2,4,"Exit level",77,c.confirmExit);
         }
         highlight();
     }
     void action(CCObject* sender) {
         auto tag=static_cast<CCNode*>(sender)->getTag();
         auto& c=Config::get(); auto p=PlayLayer::get();
-        if(tag>=1 && tag<=4) { page=tag-1; captureAlt=false; render(); return; }
-        if(tag>=200 && tag<200+Count) {
+        if(tag>=1 && tag<=5) { page=tag-1; captureAlt=captureKey=false; render(); return; }
+        if(tag>=300 && tag<309) {
+            if(!chosenKey) {Notification::create("Choose a key first")->show();return;}
+            for(auto& k:c.bindings) if(k==chosenKey) k=0;
+            c.bindings[tag-300]=chosenKey;
+        } else if(tag>=200 && tag<200+Count) {
             auto& a=c.anchor[tag-200]; a=(a+1)%6;
         } else if(tag>=100 && tag<100+Count) {
             c.visible^=1<<(tag-100);
@@ -196,13 +226,40 @@ class Console final : public Popup {
         case 52:captureAlt=true;break;case 53:c.altKey=0;captureAlt=false;break;
         case 54:c.manualSafe=!c.manualSafe;break;
         case 55:c.noclip=false;c.speed=100;Replay::get().stop();break;
-        case 56:FLAlertLayer::create("Pulse","Version 0.3.0  /  MIT License","Close")->show();break;
+        case 57:pulse::capture(this,c.captureMode);break;
+        case 58:c.captureMode=(c.captureMode+1)%3;break;
+        case 59:case 61:{
+            auto dir=geode::Mod::get()->getSaveDir()/(tag==59?"screenshots":"replays");
+            std::error_code ec;std::filesystem::create_directories(dir,ec);
+            if(!ec) geode::utils::file::openFolder(dir);break;
+        }
+        case 60:if(auto editor=LevelEditorLayer::get();editor && editor->m_editorUI)
+            editor->m_editorUI->setVisible(!editor->m_editorUI->isVisible());break;
+        case 62:geode::createQuickPopup("Clear recording","Clear the current in-memory replay?","Cancel","Clear",[](auto*,bool ok){
+            if(ok){auto& r=Replay::get();r.stop();r.events.clear();}
+        });return;
+        case 63:{
+            auto target=Replay::get().path();
+            geode::createQuickPopup("Delete replay",fmt::format("Delete {}?",target.filename().string()),"Cancel","Delete",[target](auto*,bool ok){
+                if(ok){std::error_code ec;bool removed=std::filesystem::remove(target,ec);Notification::create(removed?"Replay deleted":"Replay file unavailable")->show();}
+            });return;
+        }
+        case 70:captureKey=true;break;case 71:c.disableEditorKeys=!c.disableEditorKeys;break;
+        case 72:for(auto& k:c.bindings) if(k==chosenKey) k=0;break;
+        case 73:c.confirmRestart=!c.confirmRestart;break;case 74:c.confirmFull=!c.confirmFull;break;
+        case 75:c.confirmPractice=!c.confirmPractice;break;case 76:c.confirmNormal=!c.confirmNormal;break;
+        case 77:c.confirmExit=!c.confirmExit;break;
+        case 56:FLAlertLayer::create("Pulse","Version 0.3.1  /  MIT License","Close")->show();break;
         }
         c.save(); render();
     }
     void finishClose() { Popup::onClose(nullptr); }
 public:
     bool assign(enumKeyCodes key,bool down) {
+        if(captureKey && down) {
+            if(key!=KEY_Escape && key!=KEY_Tab && key!=Config::get().altKey) chosenKey=static_cast<int>(key);
+            captureKey=false;render();return true;
+        }
         if(!captureAlt || !down) return false;
         if(key!=KEY_Escape && key!=KEY_Tab) {Config::get().altKey=static_cast<int>(key);Config::get().save();}
         captureAlt=false;render();return true;
@@ -244,6 +301,14 @@ class $modify(PulseKeyboard,CCKeyboardDispatcher) {
             if(down && !repeat) {
                 if(panel) panel->onClose(nullptr);
                 else if(auto p=Console::make()) p->present();
+            }
+            return true;
+        }
+        if(!panel && (PlayLayer::get() || (!c.disableEditorKeys && LevelEditorLayer::get())) && hasBinding(static_cast<int>(k))) {
+            if(down && !repeat) {
+                auto it=std::find(c.bindings.begin(),c.bindings.end(),static_cast<int>(k));
+                auto field=shortcuts[it-c.bindings.begin()].setting;
+                c.*field=!(c.*field); c.save();
             }
             return true;
         }

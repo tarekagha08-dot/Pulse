@@ -91,12 +91,14 @@ class $modify(PulsePlay,PlayLayer) {
         auto& c=Config::get();
         auto& f=*m_fields.self();
         bool prevent=player && obstacle && obstacle!=m_anticheatSpike && c.noclip && !player->m_isDead;
+        bool firstCallback=!prevent;
         if (prevent) {
             assisted(this);
             f.usedNoclip=true;
+            firstCallback=!f.stats.current.contains({reinterpret_cast<uintptr_t>(player),reinterpret_cast<uintptr_t>(obstacle)});
             f.stats.hit({reinterpret_cast<uintptr_t>(player),reinterpret_cast<uintptr_t>(obstacle)},getCurrentPercent());
         }
-        if ((prevent && c.contact) || (!prevent && c.death)) {
+        if ((prevent && c.contact && firstCallback) || (!prevent && c.death)) {
             auto node=drawing(f.marks);
             if(node) {
                 // Each snapshot owns its geometry, independent of obstacle lifetime.

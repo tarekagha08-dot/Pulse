@@ -60,3 +60,7 @@ The primary menu drops from the top with clear gaps. Tab or a second assigned ke
 Replay records jump and directional button transitions for both players on the simulation clock. Record/Play restart the current level. Save/Load use the named .pulse file under the mod save directory's replays folder. Use the same level and simulation settings for playback. Playback invokes assisted-session protection. This preview does not offer frame correction, deterministic randomness, JSON/GDR interchange or ruleset certification.
 
 The screenshot review is a feature roadmap. Downloads of this version include only the controls present in its menu. General keybind assignment, draggable panels, full screenshot/display tooling, the full editor and cosmetic catalogue and other remaining categories continue as future work.
+
+Screenshot capture is available on the Pulse page. It renders the game scene with the Pulse overlay temporarily hidden. Choose PNG file, Windows clipboard bitmap, or both. Open capture folder reveals saved images. Replay includes open-folder, clear and delete controls. Toggle editor UI applies only to the currently open editor.
+
+Bindings supports keyboard capture and reassignment for nine toggles. Choose a key and then a feature. The same page lists assigned keycodes and permits removal. Editor shortcuts are disabled by default. The five pause-menu confirmation prompts are independent and off by default.
