@@ -1,0 +1,19 @@
+name: Windows package
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - id: package
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          target: Win64
+          sdk: given
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-Windows
+          path: ${{ steps.package.outputs.build-output }}/*.geode
+          if-no-files-found: error
