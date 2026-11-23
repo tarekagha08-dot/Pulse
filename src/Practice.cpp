@@ -1,7 +1,6 @@
 #include "Practice.hpp"
 #include "Config.hpp"
 #include "Replay.hpp"
-#include <Geode/ui/CCMenuItemExt.hpp>
 using namespace geode::prelude;
 namespace pulse {
 namespace {
