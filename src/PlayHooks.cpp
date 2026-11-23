@@ -3,6 +3,7 @@
 #include <chrono>
 #include <deque>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/GJGameLevel.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include "AutoDeafen.hpp"
@@ -18,6 +19,12 @@ void expireClicks(Clock::time_point now) {
     while(!clicks.empty() && now-clicks.front()>=std::chrono::seconds(1)) clicks.pop_front();
 }
 PlayLayer* guarded=nullptr;
+bool forwardingDeath=false;
+bool invincible(PlayLayer* p,PlayerObject* player) {
+    auto& c=Config::get();
+    return p && player && c.noclip &&
+        ((player==p->m_player1 && c.noclipP1) || (player==p->m_player2 && c.noclipP2));
+}
 bool assisted(PlayLayer* p) {
     auto& c=Config::get();
     if (p && (c.manualSafe || c.noclip || c.speed!=100)) guarded=p;
@@ -65,6 +72,16 @@ class $modify(PulseSave,GJGameLevel) {
         GJGameLevel::savePercentage(percent,practice,clicks,attempts,valid);
     }
 };
+class $modify(PulsePlayerDeath,PlayerObject) {
+    void playerDestroyed(bool noEffects) {
+        auto play=PlayLayer::get();
+        if(!forwardingDeath && invincible(play,this)) {
+            play->destroyPlayer(this,nullptr);
+            return;
+        }
+        PlayerObject::playerDestroyed(noEffects);
+    }
+};
 class $modify(PulsePlay,PlayLayer) {
     struct Fields {
         RunStats stats;
@@ -87,10 +104,14 @@ class $modify(PulsePlay,PlayLayer) {
         }
         return slot;
     }
+    void addObject(GameObject* object) {
+        PlayLayer::addObject(object);
+        collectStartPos(this,object);
+    }
     void destroyPlayer(PlayerObject* player,GameObject* obstacle) {
         auto& c=Config::get();
         auto& f=*m_fields.self();
-        bool prevent=player && obstacle && obstacle!=m_anticheatSpike && c.noclip && !player->m_isDead;
+        bool prevent=invincible(this,player) && (!obstacle || obstacle!=m_anticheatSpike);
         bool firstCallback=!prevent;
         if (prevent) {
             assisted(this);
@@ -111,7 +132,9 @@ class $modify(PulsePlay,PlayLayer) {
         }
         if(prevent) return;
         f.audio.end();
+        auto wasForwarding=std::exchange(forwardingDeath,true);
         PlayLayer::destroyPlayer(player,obstacle);
+        forwardingDeath=wasForwarding;
     }
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
@@ -143,6 +166,7 @@ class $modify(PulsePlay,PlayLayer) {
         f.best=std::max(f.best,percent);
         f.hudClock+=dt;
         if(!m_uiLayer || f.hudClock<.1f) return;
+        refreshStartControls(this,m_uiLayer);
         f.hudClock=0;
         expireClicks(now);
         std::array<int,6> rows{};
@@ -187,7 +211,17 @@ class $modify(PulsePlay,PlayLayer) {
         ++f.attempt; f.audio.reset(); f.stats={}; f.finished=false; f.usedNoclip=false; f.remaining=0;
         if(f.marks) f.marks->clear();
         assisted(this);
-        PlayLayer::resetLevel();
+        auto start=m_startPosObject;
+        auto settings=start?start->m_startSettings:nullptr;
+        if(settings && Config::get().smartStart) {
+            StartState original(*settings);
+            inferStart(this,start).apply(*settings);
+            protectSession(this);
+            PlayLayer::resetLevel();
+            original.apply(*settings);
+        } else {
+            PlayLayer::resetLevel();
+        }
     }
     void levelComplete() {
         auto& f=*m_fields.self();
@@ -208,6 +242,7 @@ class $modify(PulsePlay,PlayLayer) {
     void onExit() {
         m_fields->audio.end();
         clicks.clear(); Replay::get().stop();
+        clearStartPositions(this);
         PlayLayer::onExit();
         if(guarded==this) guarded=nullptr;
     }

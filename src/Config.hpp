@@ -14,6 +14,9 @@ struct Config {
     bool autoFocus=false,manualSafe=false;
     bool disableEditorKeys=true,confirmRestart=false,confirmFull=false,confirmPractice=false,confirmNormal=false,confirmExit=false;
     std::array<int,9> bindings{};
+    bool startSwitcher=true,startArrows=true,startNoPractice=false,smartStart=false;
+    bool smartMode=true,smartSpeed=true,smartSize=true,smartMirror=true,noclipP1=true,noclipP2=true;
+    int startScale=100;
     static Config& get() {
         static Config c = [] {
             Config v;
@@ -29,6 +32,7 @@ struct Config {
             v.hudOpacity=std::clamp(v.hudOpacity,25,100);
         LOAD(captureMode); LOAD(theme); LOAD(uiScale); LOAD(animMs); LOAD(altKey); LOAD(autoFocus); LOAD(manualSafe);
         LOAD(disableEditorKeys); LOAD(confirmRestart); LOAD(confirmFull); LOAD(confirmPractice); LOAD(confirmNormal); LOAD(confirmExit);
+        LOAD(startSwitcher); LOAD(startArrows); LOAD(startNoPractice); LOAD(smartStart); LOAD(smartMode); LOAD(smartSpeed); LOAD(smartSize); LOAD(smartMirror); LOAD(noclipP1); LOAD(noclipP2); LOAD(startScale);
 #undef LOAD
             v.threshold=std::clamp(v.threshold,1,100);
             v.duration=std::clamp(v.duration,200,500);
@@ -38,6 +42,7 @@ struct Config {
             v.uiScale=std::clamp(v.uiScale,50,140); v.animMs=std::clamp(v.animMs,0,700); v.theme=std::clamp(v.theme,0,2);
             for(size_t i=0;i<v.bindings.size();++i)
                 v.bindings[i]=m->getSavedValue<int>("shortcut-"+std::to_string(i),0);
+            v.startScale=std::clamp(v.startScale,50,160);
             return v;
         }();
         return c;
@@ -53,6 +58,7 @@ struct Config {
         SAVE(captureMode); SAVE(theme); SAVE(uiScale); SAVE(animMs); SAVE(altKey); SAVE(autoFocus); SAVE(manualSafe);
         SAVE(disableEditorKeys); SAVE(confirmRestart); SAVE(confirmFull); SAVE(confirmPractice); SAVE(confirmNormal); SAVE(confirmExit);
         for(size_t i=0;i<bindings.size();++i) m->setSavedValue("shortcut-"+std::to_string(i),bindings[i]);
+        SAVE(startSwitcher); SAVE(startArrows); SAVE(startNoPractice); SAVE(smartStart); SAVE(smartMode); SAVE(smartSpeed); SAVE(smartSize); SAVE(smartMirror); SAVE(noclipP1); SAVE(noclipP2); SAVE(startScale);
 #undef SAVE
     }
 };

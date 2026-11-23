@@ -64,3 +64,10 @@ The screenshot review is a feature roadmap. Downloads of this version include on
 Screenshot capture is available on the Pulse page. It renders the game scene with the Pulse overlay temporarily hidden. Choose PNG file, Windows clipboard bitmap, or both. Open capture folder reveals saved images. Replay includes open-folder, clear and delete controls. Toggle editor UI applies only to the currently open editor.
 
 Bindings supports keyboard capture and reassignment for nine toggles. Choose a key and then a feature. The same page lists assigned keycodes and permits removal. Editor shortcuts are disabled by default. The five pause-menu confirmation prompts are independent and off by default.
+
+## 0.4 StartPos and settings
+With StartPos Switcher enabled, Q and E cycle between the beginning and the level's existing StartPos objects. The lower-center arrow buttons do the same. Switching clears practice checkpoints and engages assisted save protection. Switcher settings live under the arrow beside its toggle. Smart StartPos infers the state from earlier portals in left-to-right order and can be enabled separately. It reads game mode, speed, size, mirror, gravity and dual state. It does not simulate nonlinear routes, teleporters, or trigger history.
+
+Noclip also catches local death callbacks with no obstacle argument and direct player-death callbacks. When a death lacks obstacle geometry, only the player outline is drawable. Native integrity failsafes still run. In-game regression steps: hit a spike, the side of a solid block, and a low-ceiling squeeze; confirm the attempt continues and the saved best remains unchanged. Then test Q/E and the arrows on an editor copy with size, speed and mode portals before multiple start positions.
+
+See [dropdown research](DROPDOWNS.md) for the verified option labels and grouping.

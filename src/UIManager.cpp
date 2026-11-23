@@ -16,7 +16,7 @@ constexpr ccColor3B teal{90,224,215}, pale{221,230,239}, muted{151,171,193};
 class Console final : public Popup {
     CCNode* content=nullptr;
     CCMenu* buttons=nullptr;
-    int page=0;
+    int page=0, dropdown=0;
     bool closing=false, captureAlt=false, captureKey=false;
     int chosenKey=0;
     TextInput* search=nullptr;
@@ -76,6 +76,11 @@ class Console final : public Popup {
     void row(int col,int index,char const* name,int tag,bool enabled) {
         button(std::string(enabled?"[+]  ":"[-]  ")+name,13+146*col,153-18*index,132,tag,enabled);
     }
+    void expandable(int col,int index,char const* name,int tag,bool enabled,int section) {
+        float x=13+146*col,y=153-18*index;
+        button(name,x,y,107,tag,enabled);
+        button(dropdown==section?"^":"v",x+110,y,22,500+section,dropdown==section);
+    }
     void range(int col,float y,char const* name,int& val,int lo,int hi) {
         float x=15+col*146;
         panel(content,x-2,y-20,132,30,{.12f,.15f,.19f,.94f});
@@ -105,21 +110,43 @@ class Console final : public Popup {
         auto& c=Config::get();
         if(page==0) {
             card(0,"Run tools"); card(1,"Visual effects"); card(2,"Discord + setup");
-            row(0,0,"Noclip",11,c.noclip);
-            range(0,133,"Game speed (%)",c.speed,25,200);
-            button("Next start position",13,94,132,18);
-            button("Practice music sync",13,76,132,19);
-            button("Restart attempt",13,58,132,30);
-            button("Practice / normal mode",13,40,132,31);
-            button("Normal speed (100%)",13,22,132,32);
+            expandable(0,0,"Noclip",11,c.noclip,1);
+            if(dropdown==1) {
+                row(0,1,"Player 1",80,c.noclipP1);
+                row(0,2,"Player 2",81,c.noclipP2);
+                row(0,3,"Collision outlines",12,c.contact);
+                caption(content,"Save protection active",15,70,.28f,muted,128);
+            } else if(dropdown==2) {
+                expandable(0,1,"StartPos Switcher",82,c.startSwitcher,2);
+                row(0,2,"Bottom arrows",83,c.startArrows);
+                row(0,3,"Disable in practice",84,c.startNoPractice);
+                range(0,75,"Arrow scale (%)",c.startScale,50,160);
+                caption(content,"Q / E: previous / next",15,34,.28f,muted,128);
+            } else if(dropdown==3) {
+                expandable(0,2,"Smart StartPos",85,c.smartStart,3);
+                row(0,3,"Gamemode portals",86,c.smartMode);
+                row(0,4,"Speed portals",87,c.smartSpeed);
+                row(0,5,"Size portals",88,c.smartSize);
+                row(0,6,"Mirror portals",89,c.smartMirror);
+            } else {
+                expandable(0,1,"StartPos Switcher",82,c.startSwitcher,2);
+                expandable(0,2,"Smart StartPos",85,c.smartStart,3);
+                range(0,94,"Game speed (%)",c.speed,25,200);
+                button("Practice music sync",13,53,132,19);
+                button("Restart attempt",13,35,132,30);
+                button("Practice / normal mode",13,17,132,31);
+            }
             row(1,0,"Live hitboxes",13,c.live); row(1,1,"Collision outlines",12,c.contact);
             row(1,2,"Actual death outlines",14,c.death); row(1,3,"Suppress shake",21,c.quietShake);
             row(1,4,"Hide death effect",22,c.quietDeath); row(1,5,"Hide spawn effect",23,c.quietSpawn);
             row(1,6,"Hide spider dash",24,c.quietSpider);
             range(1,32,"Flash time (ms)",c.duration,200,500);
-            row(2,0,"Auto-deafen",15,c.audio); row(2,1,"Auto-undeafen",16,c.restore);
-            range(2,113,"Deafen at (%)",c.threshold,1,100);
-            caption(content,"Discord bind: F10",305,75,.28f,muted,129);
+            expandable(2,0,"Auto-deafen",15,c.audio,4);
+            if(dropdown==4) {
+                row(2,1,"Auto-undeafen",16,c.restore);
+                range(2,113,"Deafen at (%)",c.threshold,1,100);
+                caption(content,"Discord bind: F10",305,75,.28f,muted,129);
+            }
             button(std::string("Noclip key: ")+keys[c.key],305,54,132,17);
             button("Reset settings",305,27,132,20);
         } else if(page==1) {
@@ -187,7 +214,8 @@ class Console final : public Popup {
     void action(CCObject* sender) {
         auto tag=static_cast<CCNode*>(sender)->getTag();
         auto& c=Config::get(); auto p=PlayLayer::get();
-        if(tag>=1 && tag<=5) { page=tag-1; captureAlt=captureKey=false; render(); return; }
+        if(tag>=1 && tag<=5) { page=tag-1; dropdown=0; captureAlt=captureKey=false; render(); return; }
+        if(tag>=501 && tag<=504) { dropdown=dropdown==tag-500?0:tag-500; render(); return; }
         if(tag>=300 && tag<309) {
             if(!chosenKey) {Notification::create("Choose a key first")->show();return;}
             for(auto& k:c.bindings) if(k==chosenKey) k=0;
@@ -201,7 +229,7 @@ class Console final : public Popup {
         case 12:c.contact=!c.contact;break; case 13:c.live=!c.live;break;
         case 14:c.death=!c.death;break; case 15:c.audio=!c.audio;break;
         case 16:c.restore=!c.restore;break; case 17:c.key=(c.key+1)%4;break;
-        case 18:pulse::nextStart(p);break;
+
         case 19:if(p && p->m_isPracticeMode) p->toggleMusicInPractice();break;
         case 20:c=Config{};break;
         case 21:c.quietShake=!c.quietShake;break; case 22:c.quietDeath=!c.quietDeath;break;
@@ -249,7 +277,12 @@ class Console final : public Popup {
         case 73:c.confirmRestart=!c.confirmRestart;break;case 74:c.confirmFull=!c.confirmFull;break;
         case 75:c.confirmPractice=!c.confirmPractice;break;case 76:c.confirmNormal=!c.confirmNormal;break;
         case 77:c.confirmExit=!c.confirmExit;break;
-        case 56:FLAlertLayer::create("Pulse","Version 0.3.1  /  MIT License","Close")->show();break;
+        case 80:c.noclipP1=!c.noclipP1;break;case 81:c.noclipP2=!c.noclipP2;break;
+        case 82:c.startSwitcher=!c.startSwitcher;break;case 83:c.startArrows=!c.startArrows;break;
+        case 84:c.startNoPractice=!c.startNoPractice;break;case 85:c.smartStart=!c.smartStart;break;
+        case 86:c.smartMode=!c.smartMode;break;case 87:c.smartSpeed=!c.smartSpeed;break;
+        case 88:c.smartSize=!c.smartSize;break;case 89:c.smartMirror=!c.smartMirror;break;
+        case 56:FLAlertLayer::create("Pulse","Version 0.4.0  /  MIT License","Close")->show();break;
         }
         c.save(); render();
     }
@@ -303,6 +336,13 @@ class $modify(PulseKeyboard,CCKeyboardDispatcher) {
                 else if(auto p=Console::make()) p->present();
             }
             return true;
+        }
+        if(!panel && (k==KEY_Q || k==KEY_E)) {
+            static bool handled[2]{};
+            auto& keyHandled=handled[k==KEY_E];
+            if(!down && keyHandled) {keyHandled=false;return true;}
+            if(down && !repeat) keyHandled=switchStart(PlayLayer::get(),k==KEY_Q?-1:1);
+            if(down && keyHandled) return true;
         }
         if(!panel && (PlayLayer::get() || (!c.disableEditorKeys && LevelEditorLayer::get())) && hasBinding(static_cast<int>(k))) {
             if(down && !repeat) {
