@@ -1,4 +1,5 @@
 #include "Practice.hpp"
+#include "Replay.hpp"
 #include <chrono>
 #include <deque>
 #include <Geode/modify/PlayLayer.hpp>
@@ -19,7 +20,7 @@ void expireClicks(Clock::time_point now) {
 PlayLayer* guarded=nullptr;
 bool assisted(PlayLayer* p) {
     auto& c=Config::get();
-    if (p && (c.noclip || c.speed!=100)) guarded=p;
+    if (p && (c.manualSafe || c.noclip || c.speed!=100)) guarded=p;
     if (p && guarded==p) p->m_isTestMode=true;
     return p && guarded==p;
 }
@@ -28,6 +29,12 @@ bool assisted(PlayLayer* p) {
 void pulse::protectSession(PlayLayer* p) { if(p) { guarded=p; p->m_isTestMode=true; } }
 class $modify(PulseClock,GJBaseGameLayer) {
     void handleButton(bool down,int button,bool first) {
+        auto& replay=Replay::get();
+        if(static_cast<GJBaseGameLayer*>(PlayLayer::get())==this) {
+            if(replay.active==Replay::Play && replay.block && !replay.dispatching) return;
+            if(replay.active==Replay::Record && replay.events.size()<1000000)
+                replay.events.push_back({replay.time,button,down,first});
+        }
         if(down && button==1 && static_cast<GJBaseGameLayer*>(PlayLayer::get())==this) {
             auto now=Clock::now(); expireClicks(now); clicks.push_back(now);
         }
@@ -36,6 +43,19 @@ class $modify(PulseClock,GJBaseGameLayer) {
     void update(float dt) {
         auto play=PlayLayer::get();
         if (static_cast<GJBaseGameLayer*>(play)==this && assisted(play)) dt*=Config::get().speed/100.f;
+        auto& replay=Replay::get();
+        if(play && static_cast<GJBaseGameLayer*>(play)==this && replay.active!=Replay::Idle) {
+            if(replay.active==Replay::Play) {
+                protectSession(play);
+                replay.dispatching=true;
+                while(replay.cursor<replay.events.size() && replay.events[replay.cursor].t<=replay.time) {
+                    auto event=replay.events[replay.cursor++];
+                    handleButton(event.down,event.button,event.first);
+                }
+                replay.dispatching=false;
+            }
+            replay.time+=dt;
+        }
         GJBaseGameLayer::update(dt);
     }
 };
@@ -50,7 +70,7 @@ class $modify(PulsePlay,PlayLayer) {
         RunStats stats;
         AutoDeafen audio;
         CCDrawNode* marks=nullptr;
-        bool enabledDebug=false;
+        bool enabledDebug=false, drewContacts=false;
         unsigned attempt=0;
         std::array<CCLabelBMFont*,Count> labels{};
         Clock::time_point entered=Clock::now(), attemptStart=entered, sampleTime=entered;
@@ -80,7 +100,8 @@ class $modify(PulsePlay,PlayLayer) {
             auto node=drawing(f.marks);
             if(node) {
                 // Each snapshot owns its geometry, independent of obstacle lifetime.
-                node->clear();
+                if(!prevent || !f.drewContacts) node->clear();
+                f.drewContacts=prevent;
                 outline(node,player,{.2f,.9f,1,1});
                 outline(node,obstacle,{1,.35f,.28f,1});
                 f.remaining=c.duration/1000.f;
@@ -96,10 +117,11 @@ class $modify(PulsePlay,PlayLayer) {
         auto& c=Config::get();
         bool guard=assisted(this);
         if (!f.finished && m_player1 && !m_player1->m_isDead) {
-            if(c.noclip) { f.usedNoclip=true; f.stats.finishSample(); }
+            if(c.noclip) { f.usedNoclip=true; f.stats.finishSample(dt); }
             if(!m_isPlatformer) f.audio.progress(getCurrentPercent());
         }
-        if(f.remaining>0 && (f.remaining-=dt)<=0 && f.marks) f.marks->clear();
+        if(!f.drewContacts && f.remaining>0 && (f.remaining-=dt)<=0 && f.marks) f.marks->clear();
+        f.drewContacts=false;
         if(c.live && !m_isDebugDrawEnabled) {
             toggleDebugDraw();
             f.enabledDebug=m_isDebugDrawEnabled;
@@ -158,6 +180,7 @@ class $modify(PulsePlay,PlayLayer) {
     }
     void resetLevel() {
         auto& f=*m_fields.self();
+        Replay::get().reset();
         clicks.clear(); f.attemptStart=Clock::now(); f.hudClock=1;
         ++f.attempt; f.audio.reset(); f.stats={}; f.finished=false; f.usedNoclip=false; f.remaining=0;
         if(f.marks) f.marks->clear();
@@ -167,12 +190,13 @@ class $modify(PulsePlay,PlayLayer) {
     void levelComplete() {
         auto& f=*m_fields.self();
         f.audio.end();
+        Replay::get().stop();
         if(!assisted(this)) { PlayLayer::levelComplete(); return; }
         if(f.finished) return;
         f.finished=true;
         std::string info="Assisted session. Progress withheld.";
         if(f.usedNoclip) {
-            info+=fmt::format("\n\n<cc>{} prevented deaths</c>\n{:.2f}% clean updates",f.stats.deaths,f.stats.accuracy());
+            info+=fmt::format("\n\n<cc>{} prevented deaths</c>\n{:.2f}% clean time",f.stats.deaths,f.stats.accuracy());
             if(f.stats.deaths) info+=fmt::format("\nFirst {:.1f}%    Last {:.1f}%",f.stats.first,f.stats.last);
         }
         geode::createQuickPopup("Pulse  /  Run results",info,"Exit","Retry",
@@ -181,7 +205,7 @@ class $modify(PulsePlay,PlayLayer) {
     void onQuit() { m_fields->audio.end(); PlayLayer::onQuit(); }
     void onExit() {
         m_fields->audio.end();
-        clicks.clear();
+        clicks.clear(); Replay::get().stop();
         PlayLayer::onExit();
         if(guarded==this) guarded=nullptr;
     }

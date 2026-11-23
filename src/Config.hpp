@@ -9,6 +9,8 @@ struct Config {
     int visible=15, hudScale=100, hudOpacity=90;
     std::array<int,Count> anchor{};
     bool quietShake=false,quietDeath=false,quietSpawn=false,quietSpider=false;
+    int theme=0,uiScale=85,animMs=250,altKey=0;
+    bool autoFocus=false,manualSafe=false;
     static Config& get() {
         static Config c = [] {
             Config v;
@@ -22,11 +24,13 @@ struct Config {
                 v.anchor[i]=std::clamp(m->getSavedValue<int>("hud-anchor-"+std::to_string(i),0),0,5);
             v.hudScale=std::clamp(v.hudScale,60,140);
             v.hudOpacity=std::clamp(v.hudOpacity,25,100);
+        LOAD(theme); LOAD(uiScale); LOAD(animMs); LOAD(altKey); LOAD(autoFocus); LOAD(manualSafe);
 #undef LOAD
             v.threshold=std::clamp(v.threshold,1,100);
             v.duration=std::clamp(v.duration,200,500);
             v.speed=std::clamp(v.speed,25,200);
             v.key=std::clamp(v.key,0,3);
+            v.uiScale=std::clamp(v.uiScale,50,140); v.animMs=std::clamp(v.animMs,0,700); v.theme=std::clamp(v.theme,0,2);
             return v;
         }();
         return c;
@@ -39,6 +43,7 @@ struct Config {
         SAVE(visible); SAVE(hudScale); SAVE(hudOpacity);
         SAVE(quietShake); SAVE(quietDeath); SAVE(quietSpawn); SAVE(quietSpider);
         for(int i=0;i<Count;++i) m->setSavedValue("hud-anchor-"+std::to_string(i),anchor[i]);
+        SAVE(theme); SAVE(uiScale); SAVE(animMs); SAVE(altKey); SAVE(autoFocus); SAVE(manualSafe);
 #undef SAVE
     }
 };

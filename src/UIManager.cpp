@@ -1,6 +1,8 @@
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <cmath>
+#include <Geode/ui/TextInput.hpp>
+#include "Replay.hpp"
 #include "Config.hpp"
 #include "Practice.hpp"
 using namespace geode::prelude;
@@ -12,7 +14,34 @@ constexpr ccColor3B teal{90,224,215}, pale{221,230,239}, muted{151,171,193};
 class Console final : public Popup {
     CCNode* content=nullptr;
     CCMenu* buttons=nullptr;
-    bool hudPage=false,closing=false;
+    int page=0;
+    bool closing=false, captureAlt=false;
+    TextInput* search=nullptr;
+    std::string query;
+    std::vector<std::pair<std::string,CCLabelBMFont*>> captions;
+    static ccColor3B accent() {
+        constexpr ccColor3B colors[]={teal,{255,173,92},{189,162,255}};
+        return colors[Config::get().theme];
+    }
+    static std::string lower(std::string s) {
+        for(auto& ch:s) ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    }
+    void highlight() {
+        for(auto& [name,l]:captions) l->setOpacity(query.empty() || name.find(query)!=std::string::npos?255:100);
+    }
+    void place(bool opening) {
+        auto win=CCDirector::get()->getWinSize();
+        float sc=std::min({Config::get().uiScale/100.f,(win.width-8)/450.f,(win.height-6)/220.f});
+        m_mainLayer->stopAllActions();
+        m_mainLayer->setScale(sc);
+        auto dest=CCPoint{win.width/2,win.height-2-110*sc};
+        m_mainLayer->setPosition(dest);
+        if(opening && Config::get().animMs) {
+            m_mainLayer->setPositionY(win.height+110*sc);
+            m_mainLayer->runAction(CCEaseSineOut::create(CCMoveTo::create(Config::get().animMs/1000.f,dest)));
+        }
+    }
     struct Range { Slider* slider; CCLabelBMFont* label; int* field; int lo,hi; };
     std::vector<Range> ranges;
     static CCLabelBMFont* caption(CCNode* parent,std::string const& text,float x,float y,
@@ -31,21 +60,22 @@ class Console final : public Popup {
     void button(std::string const& name,float x,float y,float width,int tag,bool active=false) {
         auto face=CCNode::create(); face->setContentSize({width,15});
         panel(face,0,0,width,15,active?ccColor4F{.10f,.23f,.26f,1}:ccColor4F{.14f,.17f,.22f,1});
-        caption(face,name,4,7.5f,.30f,active?teal:pale,width-8);
+        captions.emplace_back(lower(name),caption(face,name,4,7.5f,.30f,active?accent():pale,width-8));
         auto item=CCMenuItemSpriteExtra::create(face,this,menu_selector(Console::action));
         item->setTag(tag); item->setPosition({x+width/2,y}); buttons->addChild(item);
     }
     void card(int col,char const* title) {
         float x=9+col*146;
-        panel(content,x,11,140,176,{.09f,.115f,.15f,1});
+        
         panel(content,x,165,140,22,{.12f,.175f,.22f,1});
-        caption(content,title,x+6,176,.40f,teal,127);
+        caption(content,title,x+6,176,.40f,accent(),127);
     }
     void row(int col,int index,char const* name,int tag,bool enabled) {
         button(std::string(enabled?"[+]  ":"[-]  ")+name,13+146*col,153-18*index,132,tag,enabled);
     }
     void range(int col,float y,char const* name,int& val,int lo,int hi) {
         float x=15+col*146;
+        panel(content,x-2,y-20,132,30,{.12f,.15f,.19f,.94f});
         caption(content,name,x,y,.28f,muted,94);
         auto readout=caption(content,std::to_string(val),x+98,y,.29f,teal,31);
         auto slider=Slider::create(this,menu_selector(Console::slide),.51f);
@@ -58,15 +88,18 @@ class Console final : public Popup {
             if(v!=*r.field) { *r.field=v; r.label->setString(std::to_string(v).c_str()); }
         }
         Config::get().save();
+        place(false);
     }
     void render() {
-        ranges.clear(); content->removeAllChildrenWithCleanup(true);
+        captions.clear(); ranges.clear(); content->removeAllChildrenWithCleanup(true);
         buttons=CCMenu::create(); buttons->setPosition({0,0}); content->addChild(buttons,3);
-        caption(content,"PULSE",11,204,.52f,teal,80);
-        button("Tool desk",244,203,86,1,!hudPage);
-        button("HUD studio",334,203,102,2,hudPage);
+        caption(content,"PULSE",11,204,.42f,accent(),55);
+        button("Level",170,203,60,1,page==0);
+        button("Labels",234,203,60,2,page==1);
+        button("Replay",298,203,60,3,page==2);
+        button("Pulse",362,203,75,4,page==3);
         auto& c=Config::get();
-        if(!hudPage) {
+        if(page==0) {
             card(0,"Run tools"); card(1,"Visual effects"); card(2,"Discord + setup");
             row(0,0,"Noclip",11,c.noclip);
             range(0,133,"Game speed (%)",c.speed,25,200);
@@ -85,7 +118,7 @@ class Console final : public Popup {
             caption(content,"Discord bind: F10",305,75,.28f,muted,129);
             button(std::string("Noclip key: ")+keys[c.key],305,54,132,17);
             button("Reset settings",305,27,132,20);
-        } else {
+        } else if(page==1) {
             card(0,"Run labels"); card(1,"Performance"); card(2,"Session");
             for(int i=0;i<Count;++i) {
                 float x=13+146*(i/4),y=151-22*(i%4);
@@ -96,12 +129,39 @@ class Console final : public Popup {
             range(1,52,"Label size (%)",c.hudScale,60,140);
             range(2,52,"Opacity (%)",c.hudOpacity,25,100);
             caption(content,"Click position to move a label",13,26,.24f,muted,132);
+        } else if(page==2) {
+            auto& r=Replay::get();
+            card(0,"Transport");card(1,"Replay file");card(2,"Playback");
+            button("Record from restart",13,148,132,40,r.active==Replay::Record);
+            button("Play from restart",13,130,132,41,r.active==Replay::Play);
+            button("Stop",13,112,132,42);
+            auto filename=TextInput::create(170,"Replay name");
+            filename->setScale(.72f); filename->setPosition({224,148});
+            filename->setString(r.name);
+            filename->setCallback([](std::string const& v){Replay::get().setName(v);});
+            content->addChild(filename);
+            button("Save recording",159,122,132,43);
+            button("Load recording",159,104,132,44);
+            row(2,0,"Block live inputs",45,r.block);
+            row(2,1,"Auto-save on stop",46,r.autosave);
+        } else {
+            card(0,"Interface");card(1,"Shortcuts");card(2,"Cheat safety");
+            range(0,148,"Interface scale (%)",c.uiScale,50,140);
+            range(0,105,"Animations (ms)",c.animMs,0,700);
+            button("Change color scheme",13,64,132,50);
+            row(0,6,"Auto-select search",51,c.autoFocus);
+            button(captureAlt?"Press a key...":fmt::format("Alt hotkey: {}",c.altKey?std::to_string(c.altKey):"off"),159,148,132,52);
+            button("Clear alt hotkey",159,129,132,53);
+            row(2,0,"Manual safe mode",54,c.manualSafe);
+            button("Disable assists",305,133,132,55);
+            button("Miscellaneous",13,23,132,56);
         }
+        highlight();
     }
     void action(CCObject* sender) {
         auto tag=static_cast<CCNode*>(sender)->getTag();
         auto& c=Config::get(); auto p=PlayLayer::get();
-        if(tag==1 || tag==2) { hudPage=tag==2; render(); return; }
+        if(tag>=1 && tag<=4) { page=tag-1; captureAlt=false; render(); return; }
         if(tag>=200 && tag<200+Count) {
             auto& a=c.anchor[tag-200]; a=(a+1)%6;
         } else if(tag>=100 && tag<100+Count) {
@@ -119,15 +179,44 @@ class Console final : public Popup {
         case 30:if(p && !p->m_levelEndAnimationStarted) p->resetLevel();break;
         case 31:if(p && !p->m_levelEndAnimationStarted) p->togglePracticeMode(!p->m_isPracticeMode);break;
         case 32:c.speed=100;break;
+        case 40:case 41:{
+            auto& r=Replay::get();
+            if(!p || p->m_levelEndAnimationStarted || (tag==41 && r.events.empty())) {
+                Notification::create("Open a level and select a recording for playback")->show();break;
+            }
+            r.armed=tag==40?Replay::Record:Replay::Play;
+            p->resetLevel(); onClose(nullptr);return;
+        }
+        case 42:Replay::get().stop();break;
+        case 43:Notification::create(Replay::get().save()?"Recording saved":"Could not save recording")->show();break;
+        case 44:Notification::create(Replay::get().load()?"Recording loaded":"Could not load recording")->show();break;
+        case 45:Replay::get().block=!Replay::get().block;break;
+        case 46:Replay::get().autosave=!Replay::get().autosave;break;
+        case 50:c.theme=(c.theme+1)%3;break; case 51:c.autoFocus=!c.autoFocus;break;
+        case 52:captureAlt=true;break;case 53:c.altKey=0;captureAlt=false;break;
+        case 54:c.manualSafe=!c.manualSafe;break;
+        case 55:c.noclip=false;c.speed=100;Replay::get().stop();break;
+        case 56:FLAlertLayer::create("Pulse","Version 0.3.0  /  MIT License","Close")->show();break;
         }
         c.save(); render();
     }
     void finishClose() { Popup::onClose(nullptr); }
 public:
+    bool assign(enumKeyCodes key,bool down) {
+        if(!captureAlt || !down) return false;
+        if(key!=KEY_Escape && key!=KEY_Tab) {Config::get().altKey=static_cast<int>(key);Config::get().save();}
+        captureAlt=false;render();return true;
+    }
+    void present() {
+        m_noElasticity=true; show();place(true);
+        if(Config::get().autoFocus) search->focus();
+    }
     void onClose(CCObject*) override {
         if(closing) return;
         closing=true; buttons->setEnabled(false);
-        m_mainLayer->runAction(CCSequence::create(CCScaleTo::create(.09f,m_mainLayer->getScale()*.94f),
+        search->defocus();m_mainLayer->stopAllActions();
+        if(!Config::get().animMs) {finishClose();return;}
+        m_mainLayer->runAction(CCSequence::create(CCMoveBy::create(Config::get().animMs/1000.f,{0,220*m_mainLayer->getScale()}),
             CCCallFunc::create(this,callfunc_selector(Console::finishClose)),nullptr));
     }
     static Console* make() {
@@ -135,7 +224,11 @@ public:
         if(!p->init(450,220)) { delete p; return nullptr; }
         p->autorelease();
         auto win=CCDirector::get()->getWinSize();
-        p->m_mainLayer->setScale(std::min({1.f,(win.width-12)/450.f,(win.height-12)/220.f})); p->setID("pulse-console"); p->m_bgSprite->setColor({31,39,49});
+        p->m_mainLayer->setScale(std::min({1.f,(win.width-12)/450.f,(win.height-12)/220.f})); p->setID("pulse-console"); p->m_bgSprite->setVisible(false);p->setOpacity(0);p->m_closeBtn->setVisible(false);
+        p->search=TextInput::create(152,"Search page");
+        p->search->setScale(.62f);p->search->setPosition({115,204});
+        p->search->setCallback([p](std::string const& v){p->query=lower(v);p->highlight();});
+        p->m_mainLayer->addChild(p->search,4);
         p->content=CCNode::create(); p->content->setPosition({0,0});
         p->m_mainLayer->addChild(p->content,2); p->render(); return p;
     }
@@ -144,15 +237,17 @@ public:
 class $modify(PulseKeyboard,CCKeyboardDispatcher) {
     bool dispatchKeyboardMSG(enumKeyCodes k,bool down,bool repeat,double stamp) {
         auto scene=CCDirector::get()->getRunningScene();
-        if(scene && k==KEY_Tab) {
+        auto& c=Config::get();
+        auto panel=scene?static_cast<Console*>(scene->getChildByID("pulse-console")):nullptr;
+        if(panel && !repeat && panel->assign(k,down)) return true;
+        if(scene && (k==KEY_Tab || (c.altKey && static_cast<int>(k)==c.altKey))) {
             if(down && !repeat) {
-                if(auto panel=static_cast<Console*>(scene->getChildByID("pulse-console"))) panel->onClose(nullptr);
-                else if(auto p=Console::make()) p->show();
+                if(panel) panel->onClose(nullptr);
+                else if(auto p=Console::make()) p->present();
             }
             return true;
         }
-        auto& c=Config::get();
-        if(PlayLayer::get() && c.key && k==static_cast<enumKeyCodes>(KEY_F6+c.key-1)) {
+        if(!panel && PlayLayer::get() && c.key && k==static_cast<enumKeyCodes>(KEY_F6+c.key-1)) {
             if(down && !repeat) { c.noclip=!c.noclip; c.save(); }
             return true;
         }

@@ -53,3 +53,10 @@ Replay/macro files, trajectory prediction, FPS control, trail rendering, arbitra
 
 ## 0.2 tool desk
 The Tab overlay groups run tools, visual effects and Discord settings into three simultaneous panels. Effects can independently suppress camera shake, death effects, spawn effects and spider dash effects. HUD studio exposes attempts, noclip deaths, accuracy, assisted status, progress, measured FPS, jump-input CPS, attempt and session wall time, coordinates, rendered frame count and session best. Timers include time spent paused. Session best resets on level exit. Position and visibility settings persist per label. The game’s own progress and attempt UI retain their native controls.
+
+## 0.3 Windows preview
+The primary menu drops from the top with clear gaps. Tab or a second assigned keyboard key closes it. Pulse settings include three color schemes, page-local search highlighting, optional search focus, interface scale, transition time and manual safe mode. Labels retains independent visibility and placement. Noclip accuracy now weights updates by gameplay time. Contact outlines refresh while the callback continues, with a configurable hold after contact ends.
+
+Replay records jump and directional button transitions for both players on the simulation clock. Record/Play restart the current level. Save/Load use the named .pulse file under the mod save directory's replays folder. Use the same level and simulation settings for playback. Playback invokes assisted-session protection. This preview does not offer frame correction, deterministic randomness, JSON/GDR interchange or ruleset certification.
+
+The screenshot review is a feature roadmap. Downloads of this version include only the controls present in its menu. General keybind assignment, draggable panels, full screenshot/display tooling, the full editor and cosmetic catalogue and other remaining categories continue as future work.

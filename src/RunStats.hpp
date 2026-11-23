@@ -9,7 +9,8 @@ namespace pulse {
 struct RunStats {
     using Contact=std::pair<std::uintptr_t,std::uintptr_t>;
     std::set<Contact> previous, current;
-    unsigned deaths=0, samples=0, damaged=0;
+    unsigned deaths=0;
+    double totalTime=0, collisionTime=0;
     float first=0,last=0;
     std::array<float,6> history{};
     bool hit(Contact id,float percent) {
@@ -20,15 +21,16 @@ struct RunStats {
         last=percent;
         return true;
     }
-    void finishSample() {
-        ++samples;
-        if (!current.empty()) ++damaged;
+    void finishSample(double dt) {
+        if(dt>0) {
+            totalTime+=dt;
+            if(!current.empty()) collisionTime+=dt;
+        }
         previous.swap(current);
         current.clear();
     }
     double accuracy() const {
-        auto n=samples+!current.empty();
-        return n ? 100.*(n-damaged-!current.empty())/n : 100.;
+        return totalTime>0 ? std::clamp(100.*(totalTime-collisionTime)/totalTime,0.,100.) : 100.;
     }
 };
 }
