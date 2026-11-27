@@ -631,8 +631,13 @@ class Console final : public Popup {
         case 58:c.captureMode=(c.captureMode+1)%3;break;
         case 59:case 61:{
             auto dir=geode::Mod::get()->getSaveDir()/(tag==59?"screenshots":"replays");
-            std::error_code ec;std::filesystem::create_directories(dir.toStdPath(),ec);
-            if(!ec) geode::utils::file::openFolder(dir);break;
+            auto filesystemDir = dir.toStdPath();
+            if (filesystemDir.isOk()) {
+                std::error_code ec;
+                std::filesystem::create_directories(filesystemDir.unwrap(),ec);
+                if (!ec) geode::utils::file::openFolder(dir);
+            }
+            break;
         }
         case 60:if(auto editor=LevelEditorLayer::get();editor && editor->m_editorUI)
             editor->m_editorUI->setVisible(!editor->m_editorUI->isVisible());break;
@@ -640,7 +645,12 @@ class Console final : public Popup {
             if(ok){auto& r=Replay::get();r.stop();r.events.clear();}
         });return;
         case 63:{
-            auto target=Replay::get().path();
+            auto path = Replay::get().path().toStdPath();
+            if (path.isErr()) {
+                Notification::create("Replay file unavailable")->show();
+                return;
+            }
+            auto target = std::move(path).unwrap();
             geode::createQuickPopup("Delete replay",fmt::format("Delete {}?",target.filename().string()),"Cancel","Delete",[target](auto*,bool ok){
                 if(ok){std::error_code ec;bool removed=std::filesystem::remove(target,ec);Notification::create(removed?"Replay deleted":"Replay file unavailable")->show();}
             });return;
