@@ -1,11 +1,18 @@
 #include "Practice.hpp"
 #include "Replay.hpp"
 #include <chrono>
+#include <ctime>
+#include <cmath>
 #include <deque>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/GJGameLevel.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/EndLevelLayer.hpp>
+#include <Geode/modify/GameStatsManager.hpp>
+#include <Geode/ui/Popup.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
+#include <memory>
 #include "AutoDeafen.hpp"
 #include "RunStats.hpp"
 #include "Config.hpp"
@@ -25,16 +32,139 @@ bool invincible(PlayLayer* p,PlayerObject* player) {
     return p && player && c.noclip &&
         ((player==p->m_player1 && c.noclipP1) || (player==p->m_player2 && c.noclipP2));
 }
-bool assisted(PlayLayer* p) {
-    auto& c=Config::get();
-    if (p && (c.manualSafe || c.noclip || c.speed!=100)) guarded=p;
+void paintCheatDot(CCDrawNode* dot, bool assistedRun) {
+    dot->clear();
+    dot->m_bUseArea = false;
+    constexpr ccColor4F outline{.10f, .12f, .15f, 1.f};
+    auto color = assistedRun ? ccColor4F{.98f, .25f, .29f, 1.f} : ccColor4F{.25f, .88f, .39f, 1.f};
+    dot->drawCircle({0, 0}, 4.f, color, .8f, outline, 48);
+}
+using CollisionIntervals = std::shared_ptr<std::vector<CollisionInterval> const>;
+
+class CollisionIntervalsPopup final : public Popup {
+    static constexpr size_t pageSize = 60;
+    static constexpr float listWidth = 215.f;
+    static constexpr float listHeight = 123.f;
+    static constexpr float rowHeight = 17.f;
+
+    CollisionIntervals intervals;
+    bool platformer = false;
+    size_t page = 0;
+    ScrollLayer* list = nullptr;
+    CCLabelBMFont* pageLabel = nullptr;
+    CCMenuItemSpriteExtra* previous = nullptr;
+    CCMenuItemSpriteExtra* next = nullptr;
+
+    void updateList() {
+        auto first = page * pageSize;
+        auto last = std::min(first + pageSize, intervals->size());
+        float contentHeight = std::max(listHeight, rowHeight * static_cast<float>(last - first));
+        auto content = list->m_contentLayer;
+        content->removeAllChildren();
+        content->setContentSize({listWidth,contentHeight});
+        for (auto index = first; index < last; ++index) {
+            auto number = CCLabelBMFont::create(fmt::format("#{}",index + 1).c_str(),"goldFont.fnt");
+            auto const& interval = (*intervals)[index];
+            auto value = platformer ? fmt::format("{:.2f} s to {:.2f} s",interval.start,interval.end) :
+                fmt::format("{:.2f}% to {:.2f}%",interval.start,interval.end);
+            auto range = CCLabelBMFont::create(value.c_str(),"bigFont.fnt");
+            auto y = contentHeight - rowHeight * (static_cast<float>(index - first) + .5f);
+            number->setAnchorPoint({0.f,.5f});
+            number->setScale(.37f);
+            number->setPosition({22.f,y});
+            range->setAnchorPoint({1.f,.5f});
+            range->setScale(.39f);
+            range->setPosition({listWidth - 22.f,y});
+            content->addChild(number);
+            content->addChild(range);
+        }
+        if (intervals->empty()) {
+            auto empty = CCLabelBMFont::create("No deaths in this run","bigFont.fnt");
+            empty->setScale(.44f);
+            empty->setPosition({listWidth * .5f,listHeight * .5f});
+            content->addChild(empty);
+        }
+        list->scrollToTop();
+        auto hasPages = intervals->size() > pageSize;
+        previous->setVisible(hasPages && page > 0);
+        next->setVisible(hasPages && last < intervals->size());
+        pageLabel->setVisible(hasPages);
+        if (hasPages) pageLabel->setString(fmt::format("{}-{} / {}",first + 1,last,intervals->size()).c_str());
+    }
+
+public:
+    static CollisionIntervalsPopup* create(CollisionIntervals const& data, bool platformer) {
+        auto popup = new CollisionIntervalsPopup;
+        if (!popup->init(245.f,192.f)) {
+            delete popup;
+            return nullptr;
+        }
+        popup->autorelease();
+        popup->setTitle("Noclip death intervals");
+        popup->intervals = data;
+        popup->platformer = platformer;
+        popup->list = ScrollLayer::create(CCSize{listWidth,listHeight});
+        popup->list->setPosition({15.f,32.f});
+        popup->m_mainLayer->addChild(popup->list,1);
+        popup->pageLabel = CCLabelBMFont::create("","goldFont.fnt");
+        popup->pageLabel->setScale(.38f);
+        popup->m_mainLayer->addChildAtPosition(popup->pageLabel,Anchor::Bottom,{0.f,16.f});
+        auto addPageButton = [popup](char const* text, int direction) {
+            auto label = CCLabelBMFont::create(text,"goldFont.fnt");
+            label->setScale(.44f);
+            auto button = CCMenuItemExt::createSpriteExtra(label,[popup,direction](auto*) {
+                if (direction < 0) --popup->page;
+                else ++popup->page;
+                popup->updateList();
+            });
+            popup->m_buttonMenu->addChildAtPosition(button,Anchor::Bottom,{direction * 85.f,16.f});
+            return button;
+        };
+        popup->previous = addPageButton("<",-1);
+        popup->next = addPageButton(">",1);
+        popup->updateList();
+        return popup;
+    }
+};
+
+CCMenu* makeDeathHistoryButton(CCLabelBMFont* label, CollisionIntervals const& intervals, bool platformer) {
+    auto button = CCMenuItemExt::createSpriteExtra(label,[intervals,platformer](auto*) {
+        if (auto popup = CollisionIntervalsPopup::create(intervals,platformer)) popup->show();
+    });
+    auto menu = CCMenu::create();
+    auto size = button->getContentSize();
+    menu->setContentSize(size);
+    menu->ignoreAnchorPointForPosition(false);
+    menu->setAnchorPoint({.5f,.5f});
+    button->setPosition({size.width * .5f,size.height * .5f});
+    menu->addChild(button);
+    return menu;
+}
+
+bool assistEnabled(Config const& c) {
+    return (c.noclip && (c.noclipP1 || c.noclipP2)) || c.speed != 100 ||
+        c.live || (c.hitboxTrail && !c.death) || c.layoutMode;
+}
+void assisted(PlayLayer* p) {
+    auto const& c = Config::get();
+    if (p && (c.manualSafe || (c.autoSafe && assistEnabled(c)))) guarded = p;
     if (p && guarded==p) p->m_isTestMode=true;
-    return p && guarded==p;
 }
 }
-// Scale only the active gameplay layer's simulation delta.
 void pulse::protectSession(PlayLayer* p) { if(p) { guarded=p; p->m_isTestMode=true; } }
+namespace {
+void recordTrailClick(PlayLayer* play, bool first);
+void recordTrailCollision(PlayLayer* play, PlayerObject* player);
+}
+
 class $modify(PulseClock,GJBaseGameLayer) {
+    int checkCollisions(PlayerObject* player, float dt, bool ignoreDamage) {
+        if (Config::get().hitboxTrail) {
+            if (auto play = PlayLayer::get(); static_cast<GJBaseGameLayer*>(play) == this)
+                recordTrailCollision(play,player);
+        }
+        return GJBaseGameLayer::checkCollisions(player,dt,ignoreDamage);
+    }
     void handleButton(bool down,int button,bool first) {
         auto& replay=Replay::get();
         if(static_cast<GJBaseGameLayer*>(PlayLayer::get())==this) {
@@ -42,14 +172,17 @@ class $modify(PulseClock,GJBaseGameLayer) {
             if(replay.active==Replay::Record && replay.events.size()<1000000)
                 replay.events.push_back({replay.time,button,down,first});
         }
-        if(down && button==1 && static_cast<GJBaseGameLayer*>(PlayLayer::get())==this) {
-            auto now=Clock::now(); expireClicks(now); clicks.push_back(now);
+        if (auto play = PlayLayer::get(); down && button == 1 && static_cast<GJBaseGameLayer*>(play) == this) {
+            auto now = Clock::now();
+            expireClicks(now);
+            clicks.push_back(now);
+            recordTrailClick(play, first);
         }
         GJBaseGameLayer::handleButton(down,button,first);
     }
     void update(float dt) {
         auto play=PlayLayer::get();
-        if (static_cast<GJBaseGameLayer*>(play)==this && assisted(play)) dt*=Config::get().speed/100.f;
+        if (play && static_cast<GJBaseGameLayer*>(play) == this) assisted(play);
         auto& replay=Replay::get();
         if(play && static_cast<GJBaseGameLayer*>(play)==this && replay.active!=Replay::Idle) {
             if(replay.active==Replay::Play) {
@@ -72,6 +205,12 @@ class $modify(PulseSave,GJGameLevel) {
         GJGameLevel::savePercentage(percent,practice,clicks,attempts,valid);
     }
 };
+class $modify(PulseCompletionSave, GameStatsManager) {
+    void completedLevel(GJGameLevel* level) {
+        if (guarded && guarded->m_level == level) return;
+        GameStatsManager::completedLevel(level);
+    }
+};
 class $modify(PulsePlayerDeath,PlayerObject) {
     void playerDestroyed(bool noEffects) {
         auto play=PlayLayer::get();
@@ -85,96 +224,346 @@ class $modify(PulsePlayerDeath,PlayerObject) {
 class $modify(PulsePlay,PlayLayer) {
     struct Fields {
         RunStats stats;
+        PracticeState practice;
         AutoDeafen audio;
-        CCDrawNode* marks=nullptr;
-        bool enabledDebug=false, drewContacts=false;
+        CCDrawNode* marks = nullptr;
+        CCDrawNode* deathHitboxes = nullptr;
+        CCLayerColor* tint = nullptr;
+        CCDrawNode* indicator = nullptr;
+        std::optional<bool> indicatorState;
+        Clock::time_point tintUntil{};
+        struct TrailSample {
+            CCRect outer, inner;
+            int step;
+            bool clicked;
+        };
+        std::array<std::deque<TrailSample>, 2> trail;
+        std::array<bool, 2> trailClickPending{};
+        bool resetting = false, loadedCheckpoint = false;
+        bool ranWithAssist = false, syncedByPulse = false;
+        CCDrawNode* liveHitboxes = nullptr;
+        bool deathSnapshot = false, drewContacts = false;
         unsigned attempt=0;
         std::array<CCLabelBMFont*,Count> labels{};
         Clock::time_point entered=Clock::now(), attemptStart=entered, sampleTime=entered;
-        unsigned baseFrame=0, sampleFrame=0;
+        unsigned sampleFrame=0;
         bool timing=false;
-        float fps=0,best=0;
+        float fps = 0, runStart = 0, bestStart = 0, bestEnd = 0;
         float remaining=0, hudClock=1;
         bool finished=false, usedNoclip=false;
     };
     CCDrawNode* drawing(CCDrawNode*& slot) {
-        if (!slot && m_objectLayer) {
-            slot=CCDrawNode::create();
-            m_objectLayer->addChild(slot,9999);
+        if (!slot) {
+            auto parent = m_debugDrawNode ? m_debugDrawNode->getParent() : nullptr;
+            if (!parent) parent = m_objectLayer;
+            if (!parent) return nullptr;
+            slot = CCDrawNode::create();
+            slot->setBlendFunc({GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
+            slot->m_bUseArea = false;
+            parent->addChild(slot, 9999);
         }
         return slot;
     }
+    void drawLevelHitboxes(CCDrawNode* node, GameObject* focused = nullptr) {
+        forEachObjectInView(*this,[&](GameObject* object) {
+            if (object == focused || object == m_anticheatSpike || object == m_player1 ||
+                object == m_player2 || !object->m_isActivated || object->m_isGroupDisabled) return;
+            auto type = object->m_objectType;
+            if (type == GameObjectType::Decoration || type == GameObjectType::CollisionObject) return;
+            if (type == GameObjectType::Modifier && object->m_objectID != 1334 &&
+                (object->m_objectID < 200 || object->m_objectID > 203)) return;
+            drawObjectHitbox(node,object);
+        });
+    }
     void addObject(GameObject* object) {
         PlayLayer::addObject(object);
-        collectStartPos(this,object);
+        m_fields->practice.addObject(object);
     }
-    void destroyPlayer(PlayerObject* player,GameObject* obstacle) {
-        auto& c=Config::get();
-        auto& f=*m_fields.self();
-        bool prevent=invincible(this,player) && (!obstacle || obstacle!=m_anticheatSpike);
-        bool firstCallback=!prevent;
-        if (prevent) {
-            assisted(this);
-            f.usedNoclip=true;
-            firstCallback=!f.stats.current.contains({reinterpret_cast<uintptr_t>(player),reinterpret_cast<uintptr_t>(obstacle)});
-            f.stats.hit({reinterpret_cast<uintptr_t>(player),reinterpret_cast<uintptr_t>(obstacle)},getCurrentPercent());
+    void createObjectsFromSetupFinished() {
+        m_fields->practice.finishLoading();
+        PlayLayer::createObjectsFromSetupFinished();
+        if (m_uiLayer) m_fields->practice.refreshControls(this, m_uiLayer);
+    }
+    static bool chooseStart(PlayLayer* play, int direction) {
+        if (!play) return false;
+        auto& practice = static_cast<PulsePlay*>(play)->m_fields->practice;
+        if (!practice.switchTo(play, direction)) return false;
+        if (play->m_uiLayer) practice.refreshControls(play, play->m_uiLayer);
+        return true;
+    }
+    bool playerDied() {
+        return (m_player1 && m_player1->m_isDead) ||
+            (m_gameState.m_isDualMode && m_player2 && m_player2->m_isDead);
+    }
+    static void recordCollision(PlayLayer* play, PlayerObject* player) {
+        if (!player || player->m_isDead ||
+            (player != play->m_player1 && (player != play->m_player2 || !play->m_gameState.m_isDualMode))) return;
+        auto& f = *static_cast<PulsePlay*>(play)->m_fields.self();
+        if (f.resetting || f.finished || play->m_isPaused || play->m_levelEndAnimationStarted) return;
+
+        size_t index = player == play->m_player1 ? 0 : 1;
+        auto& samples = f.trail[index];
+        auto const outer = player->getObjectRect();
+        auto const inner = player->getObjectRect(.3f,.3f);
+        auto const step = play->m_currentStep;
+        bool clicked = std::exchange(f.trailClickPending[index],false);
+        if (!samples.empty() && samples.back().step == step &&
+            outer.equals(samples.back().outer) && inner.equals(samples.back().inner)) {
+            samples.back().clicked |= clicked;
+            return;
         }
-        if ((prevent && c.contact && firstCallback) || (!prevent && c.death)) {
-            auto node=drawing(f.marks);
-            if(node) {
-                // Each snapshot owns its geometry, independent of obstacle lifetime.
-                if(!prevent || !f.drewContacts) node->clear();
-                f.drewContacts=prevent;
-                outline(node,player,{.2f,.9f,1,1});
-                outline(node,obstacle,{1,.35f,.28f,1});
-                f.remaining=c.duration/1000.f;
+        samples.push_back({outer,inner,step,clicked});
+        while (samples.size() > static_cast<size_t>(Config::get().trailLength)) samples.pop_front();
+    }
+    static void markTrailClick(PlayLayer* play, bool first) {
+        auto hook = static_cast<PulsePlay*>(play);
+        auto const& config = Config::get();
+        if (!config.hitboxTrail || !config.trailClicks || play->m_isPaused || hook->m_fields->resetting ||
+            hook->m_fields->finished || hook->playerDied()) return;
+        auto twoPlayer = play->m_levelSettings && play->m_levelSettings->m_twoPlayerMode;
+        if (first || !twoPlayer) hook->m_fields->trailClickPending[0] = true;
+        if (play->m_gameState.m_isDualMode && (!first || !twoPlayer)) hook->m_fields->trailClickPending[1] = true;
+    }
+    void drawTrail(CCDrawNode* node) {
+        auto const length = Config::get().trailLength;
+        for (auto const& samples : m_fields->trail) {
+            auto size = static_cast<int>(samples.size());
+            auto first = std::max(0, size - length);
+            for (int i = first; i < size; ++i) {
+                auto const& sample = samples[i];
+                bool highlight = sample.clicked && Config::get().trailClicks;
+                auto outer = overlayColor(highlight ? TrailClick : PlayerOuter);
+                auto inner = overlayColor(highlight ? TrailClick : PlayerInner);
+                auto fade = highlight ? 1.f : .12f + .48f * (i - first + 1) / (size - first);
+                outer.a *= fade;
+                inner.a *= fade;
+                drawHitboxRect(node,sample.outer,outer,highlight ? .16f : 0.f);
+                drawHitboxRect(node,sample.inner,inner,0.f);
             }
         }
-        if(prevent) return;
+    }
+    void drawDeathSnapshot(CCDrawNode* node, PlayerObject* player, GameObject* obstacle) {
+        auto const& c = Config::get();
+        if (!c.deathObjectOnly) {
+            drawLevelHitboxes(node, obstacle);
+            if (c.hitboxTrail) drawTrail(node);
+            if (m_gameState.m_isDualMode) {
+                drawPlayerHitbox(node, player == m_player1 ? m_player2 : m_player1);
+            }
+        }
+        if (obstacle != m_anticheatSpike) drawObjectHitbox(node, obstacle, true);
+        drawPlayerHitbox(node, player);
+    }
+    void destroyPlayer(PlayerObject* player, GameObject* obstacle) {
+        auto const& c = Config::get();
+        auto& f = *m_fields.self();
+        bool prevent = invincible(this, player) && (!obstacle || obstacle != m_anticheatSpike);
+        if (prevent) {
+            if (f.resetting || f.finished) return;
+            assisted(this);
+            f.usedNoclip = f.ranWithAssist = true;
+            auto contact = RunStats::Contact{reinterpret_cast<uintptr_t>(player), reinterpret_cast<uintptr_t>(obstacle)};
+            bool firstContact = !f.stats.current.contains(contact);
+            auto location = m_isPlatformer ? m_timePlayed : preciseProgress();
+            bool newDeath = f.stats.hit(contact, location);
+            if (newDeath && c.noclipTint) {
+                f.tintUntil = Clock::now() + std::chrono::milliseconds(c.tintTime);
+                refreshTint();
+            }
+            bool showSnapshot = c.death && c.deathOnNoclip;
+            if (showSnapshot ? newDeath : c.contact && firstContact) {
+                if (auto node = drawing(f.marks)) {
+                    if (showSnapshot) {
+                        node->clear();
+                        drawDeathSnapshot(node,player,obstacle);
+                    } else {
+                        if (!f.drewContacts) node->clear();
+                        drawObjectHitbox(node, obstacle, true);
+                        drawPlayerHitbox(node, player);
+                    }
+                    node->setVisible(true);
+                    f.drewContacts = true;
+                    f.remaining = c.duration / 1000.f;
+                }
+            }
+            return;
+        }
+
+        CCDrawNode* snapshot = nullptr;
+        auto attempt = f.attempt;
+        if (c.death && !f.resetting && !f.deathSnapshot && !playerDied() && player) {
+            snapshot = drawing(f.deathHitboxes);
+            if (snapshot) {
+                snapshot->setVisible(false);
+                snapshot->clear();
+                drawDeathSnapshot(snapshot,player,obstacle);
+            }
+        }
+        bool wasDead = playerDied();
         f.audio.end();
-        auto wasForwarding=std::exchange(forwardingDeath,true);
-        PlayLayer::destroyPlayer(player,obstacle);
-        forwardingDeath=wasForwarding;
+        auto wasForwarding = std::exchange(forwardingDeath, true);
+        PlayLayer::destroyPlayer(player, obstacle);
+        forwardingDeath = wasForwarding;
+
+        constexpr int respawnActionTag = 0x10;
+        if (c.respawnDelayMs >= 0 && f.attempt == attempt && !wasDead && playerDied()) {
+            if (auto original = getActionByTag(respawnActionTag)) {
+                auto replacement = CCSequence::create(CCDelayTime::create(c.respawnDelayMs / 1000.f),
+                    CCCallFunc::create(this,callfunc_selector(PlayLayer::delayedResetLevel)),nullptr);
+                replacement->setTag(respawnActionTag);
+                stopAction(original);
+                runAction(replacement);
+            }
+        }
+
+        if (snapshot && f.attempt == attempt && playerDied()) {
+            f.deathSnapshot = true;
+            if (f.marks) f.marks->setVisible(false);
+            if (f.liveHitboxes) f.liveHitboxes->setVisible(false);
+            snapshot->setVisible(true);
+        }
+    }
+    void refreshPracticeMusic(bool restartSong) {
+        auto& f = *m_fields.self();
+        if (!m_isPracticeMode) return;
+        auto const enabled = Config::get().practiceMusic;
+        if (enabled == m_practiceMusicSync || (!enabled && !f.syncedByPulse)) return;
+        m_practiceMusicSync = enabled;
+        f.syncedByPulse = enabled;
+        if (restartSong) startMusic();
+    }
+    static void refreshMusic(PlayLayer* play) {
+        if (play) static_cast<PulsePlay*>(play)->refreshPracticeMusic(true);
+    }
+    void togglePracticeMode(bool practice) {
+        PlayLayer::togglePracticeMode(practice);
+        refreshPracticeMusic(true);
+    }
+    void storeCheckpoint(CheckpointObject* checkpoint) {
+        constexpr unsigned nativeLimit = 50;
+        if (!m_isPracticeMode || !Config::get().unlimitedCheckpoints || !checkpoint ||
+            !m_checkpointArray || m_checkpointArray->count() < nativeLimit) {
+            return PlayLayer::storeCheckpoint(checkpoint);
+        }
+
+        // Keep the native checkpoint and marker together without evicting the oldest one.
+        m_checkpointArray->addObject(checkpoint);
+        if (auto marker = checkpoint->m_physicalCheckpointObject) addToSection(marker);
+    }
+    void loadFromCheckpoint(CheckpointObject* checkpoint) {
+        if (checkpoint) m_fields->loadedCheckpoint = true;
+        PlayLayer::loadFromCheckpoint(checkpoint);
+    }
+    void refreshTint() {
+        auto& f = *m_fields.self();
+        auto const& c = Config::get();
+        if (!m_uiLayer || !c.noclipTint || !c.noclip || f.resetting || f.finished || playerDied() || Clock::now() >= f.tintUntil) {
+            if (f.tint) f.tint->setVisible(false);
+            return;
+        }
+        auto color = rgba(c.colors[NoclipTint]);
+        if (!f.tint) {
+            f.tint = CCLayerColor::create(color);
+            m_uiLayer->addChild(f.tint, 490);
+        }
+        auto director = CCDirector::get();
+        auto origin = director->getVisibleOrigin();
+        auto size = director->getVisibleSize();
+        auto low = m_uiLayer->convertToNodeSpace(origin);
+        auto high = m_uiLayer->convertToNodeSpace({origin.x + size.width, origin.y + size.height});
+        f.tint->setPosition(low);
+        f.tint->setContentSize({high.x - low.x, high.y - low.y});
+        f.tint->setColor({color.r, color.g, color.b});
+        f.tint->setOpacity(static_cast<GLubyte>(c.tintOpacity * 255 / 100));
+        f.tint->setVisible(true);
+    }
+    void updateAttemptAssist() {
+        auto& f = *m_fields.self();
+        f.ranWithAssist |= assistEnabled(Config::get()) || Replay::get().active == Replay::Play;
     }
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
         auto& f=*m_fields.self();
         auto& c=Config::get();
-        bool guard=assisted(this);
-        if (!f.finished && m_player1 && !m_player1->m_isDead) {
-            if(c.noclip) { f.usedNoclip=true; f.stats.finishSample(dt); }
-            if(!m_isPlatformer) f.audio.progress(getCurrentPercent());
+        assisted(this);
+        const bool alive = m_player1 && !playerDied() && !f.resetting && !m_levelEndAnimationStarted;
+        if (alive && !f.finished) {
+            updateAttemptAssist();
+            if (c.noclip) f.usedNoclip = true;
+            if (f.usedNoclip) f.stats.finishSample(c.noclip ? dt : 0.f);
+            if (!m_isPlatformer) f.audio.progress(getCurrentPercent());
         }
-        if(!f.drewContacts && f.remaining>0 && (f.remaining-=dt)<=0 && f.marks) f.marks->clear();
-        f.drewContacts=false;
-        if(c.live && !m_isDebugDrawEnabled) {
-            toggleDebugDraw();
-            f.enabledDebug=m_isDebugDrawEnabled;
-        } else if(!c.live && f.enabledDebug) {
-            if(m_isDebugDrawEnabled) toggleDebugDraw();
-            f.enabledDebug=false;
+        if (!c.hitboxTrail) {
+            for (auto& samples : f.trail) samples.clear();
+            f.trailClickPending = {};
+        } else if (alive && !m_gameState.m_isDualMode) {
+            f.trail[1].clear();
+            f.trailClickPending[1] = false;
+        }
+        if (!f.drewContacts && f.remaining > 0 && (f.remaining -= dt) <= 0) {
+            if (f.marks) f.marks->setVisible(false);
+        }
+        f.drewContacts = false;
+        const bool liveTrail = c.hitboxTrail && (c.live || !c.death);
+        if (alive && (c.live || liveTrail)) {
+            if (auto node = drawing(f.liveHitboxes)) {
+                node->clear();
+                node->setVisible(true);
+                if (liveTrail) drawTrail(node);
+                if (c.live) {
+                    drawLevelHitboxes(node);
+                    drawPlayerHitbox(node, m_player1);
+                    if (m_gameState.m_isDualMode) drawPlayerHitbox(node, m_player2);
+                }
+            }
+        } else if (f.liveHitboxes) {
+            f.liveHitboxes->setVisible(false);
+        }
+        refreshTint();
+        if (!c.noclip) {
+            if (f.labels[Deaths]) f.labels[Deaths]->setVisible(false);
+            if (f.labels[Accuracy]) f.labels[Accuracy]->setVisible(false);
         }
         auto now=Clock::now();
         auto director=CCDirector::get();
         unsigned frame=director->getTotalFrames();
-        if(!f.timing) { f.baseFrame=f.sampleFrame=frame; f.timing=true; }
+        if(!f.timing) { f.sampleFrame=frame; f.timing=true; }
         double elapsed=std::chrono::duration<double>(now-f.sampleTime).count();
         if(elapsed>=.5) {
             f.fps=(frame-f.sampleFrame)/elapsed; f.sampleFrame=frame; f.sampleTime=now;
         }
-        float percent=m_isPlatformer?0.f:getCurrentPercent();
-        f.best=std::max(f.best,percent);
+        float percent = m_isPlatformer ? 0.f : static_cast<float>(preciseProgress());
+        if (alive && !m_isPlatformer) trackRun(percent);
         f.hudClock+=dt;
         if(!m_uiLayer || f.hudClock<.1f) return;
-        refreshStartControls(this,m_uiLayer);
+        f.practice.refreshControls(this, m_uiLayer);
+        if (c.cheatIndicator) {
+            if (!f.indicator) {
+                f.indicator = CCDrawNode::create();
+                m_uiLayer->addChild(f.indicator, 501);
+            }
+            auto origin = director->getVisibleOrigin();
+            auto size = director->getVisibleSize();
+            f.indicator->setPosition(m_uiLayer->convertToNodeSpace({origin.x + size.width - 10.f, origin.y + 10.f}));
+            bool assistedRun = f.ranWithAssist;
+            if (f.indicatorState != assistedRun) {
+                paintCheatDot(f.indicator, assistedRun);
+                f.indicatorState = assistedRun;
+            }
+            f.indicator->setVisible(true);
+        } else if (f.indicator) {
+            f.indicator->setVisible(false);
+        }
         f.hudClock=0;
         expireClicks(now);
         std::array<int,6> rows{};
         auto size=director->getWinSize();
         float scale=.30f*c.hudScale/100.f;
         for(int i=0;i<Count;++i) {
+            if (!availableMetric(i)) continue;
             auto& label=f.labels[i];
-            bool visible=c.hud && (c.visible&(1<<i)) && (i!=Assisted || guard);
+            bool visible = c.hud && (c.visible & (1 << i)) &&
+                ((i != Deaths && i != Accuracy) || c.noclip);
             if(!visible) { if(label) label->setVisible(false); continue; }
             if(!label) {
                 label=CCLabelBMFont::create("","bigFont.fnt");
@@ -184,16 +573,32 @@ class $modify(PulsePlay,PlayLayer) {
             switch(i) {
                 case Attempt:value=fmt::format("Try {}",std::max(1u,f.attempt));break;
                 case Deaths:value=fmt::format("Deaths {}",f.stats.deaths);break;
-                case Accuracy:value=fmt::format("{:.1f}% clean",f.stats.accuracy());break;
-                case Assisted:value="ASSISTED";break;
-                case Progress:value=m_isPlatformer?"Progress --":fmt::format("{:.1f}%",percent);break;
+                case Accuracy:value=fmt::format("{:.2f}% accuracy",f.stats.accuracy());break;
+                case Progress:value=m_isPlatformer?"Progress --":fmt::format("{:.2f}%",percent);break;
                 case Fps:value=fmt::format("{:.0f} FPS",f.fps);break;
                 case Cps:value=fmt::format("{} CPS",clicks.size());break;
-                case AttemptTime:value=fmt::format("Try {:.1f}s",std::chrono::duration<double>(now-f.attemptStart).count());break;
-                case SessionTime:value=fmt::format("Session {:.0f}s",std::chrono::duration<double>(now-f.entered).count());break;
-                case Position:value=m_player1?fmt::format("X {:.0f}  Y {:.0f}",m_player1->getPositionX(),m_player1->getPositionY()):"Position --";break;
-                case Frames:value=fmt::format("Frame {}",frame-f.baseFrame);break;
-                case Best:value=m_isPlatformer?"Best --":fmt::format("Best {:.1f}%",f.best);break;
+                case Jumps:value=fmt::format("Jumps {}",m_jumps);break;
+                case ReplayState: {
+                    auto mode = Replay::get().active;
+                    value = mode == Replay::Record ? "Replay recording" :
+                        mode == Replay::Play ? "Replay playing" : "Replay idle";
+                    break;
+                }
+                case AttemptTime:value=fmt::format("Try {:.2f}s",std::chrono::duration<double>(now-f.attemptStart).count());break;
+                case SessionTime:value=fmt::format("Session {:.2f}s",std::chrono::duration<double>(now-f.entered).count());break;
+                case LocalClock: {
+                    auto localNow = std::time(nullptr);
+                    std::tm local{};
+                    if (localtime_s(&local, &localNow) == 0) {
+                        value = fmt::format("{}:{:02}:{:02} {}", (local.tm_hour + 11) % 12 + 1,
+                            local.tm_min, local.tm_sec, local.tm_hour < 12 ? "AM" : "PM");
+                    }
+                    break;
+                }
+                case Best:
+                    value = m_isPlatformer ? "Best run --" :
+                        fmt::format("Best run {:.2f}% - {:.2f}%", f.bestStart, f.bestEnd);
+                    break;
             }
             int slot=c.anchor[i];
             float ax=(slot%3)*.5f, ay=slot<3?1.f:0.f;
@@ -204,46 +609,183 @@ class $modify(PulsePlay,PlayLayer) {
             label->setVisible(true);
         }
     }
+    void trackRun(float percent) {
+        auto& f = *m_fields.self();
+        if (percent - f.runStart > f.bestEnd - f.bestStart) {
+            f.bestStart = f.runStart;
+            f.bestEnd = percent;
+        }
+    }
+    double preciseProgress() {
+        double percent = getCurrentPercent();
+        if (m_level && m_level->m_timestamp > 0) {
+            constexpr double ticksPerSecond = 240.;
+            percent = m_gameState.m_levelTime * ticksPerSecond * 100. / m_level->m_timestamp;
+        } else if (m_player1 && m_levelLength > 0.f) {
+            percent = m_player1->getPositionX() * 100. / m_levelLength;
+        }
+        return std::clamp(percent, 0., 100.);
+    }
+    void updateProgressbar() {
+        PlayLayer::updateProgressbar();
+        auto const& c = Config::get();
+        if (!c.accuratePercentage || m_isPlatformer || !m_percentageLabel) return;
+        auto scale = std::pow(10., c.percentageDecimals);
+        auto percent = m_hasCompletedLevel ? 100. : std::min(preciseProgress(), 100. - 1. / scale);
+        if (c.percentageDecimals == 0) percent = std::floor(percent);
+        auto text = fmt::format("{:.{}f}%", percent, c.percentageDecimals);
+        m_percentageLabel->setString(text.c_str());
+    }
     void resetLevel() {
         auto& f=*m_fields.self();
+        f.resetting = true;
+        f.loadedCheckpoint = false;
         Replay::get().reset();
-        clicks.clear(); f.attemptStart=Clock::now(); f.hudClock=1;
-        ++f.attempt; f.audio.reset(); f.stats={}; f.finished=false; f.usedNoclip=false; f.remaining=0;
-        if(f.marks) f.marks->clear();
+        clicks.clear();
+        f.attemptStart = Clock::now();
+        f.hudClock = 1;
+        ++f.attempt;
+        f.audio.reset();
+        f.stats = {};
+        f.finished = f.usedNoclip = f.ranWithAssist = false;
+        f.remaining = 0;
+        f.trailClickPending = {};
+        f.tintUntil = {};
+        f.deathSnapshot = f.drewContacts = false;
+        for (auto& samples : f.trail) samples.clear();
+        for (auto node : {f.marks, f.liveHitboxes, f.deathHitboxes}) {
+            if (!node) continue;
+            node->setVisible(false);
+            node->clear();
+        }
+        if (f.tint) f.tint->setVisible(false);
         assisted(this);
-        auto start=m_startPosObject;
-        auto settings=start?start->m_startSettings:nullptr;
-        if(settings && Config::get().smartStart) {
+        refreshPracticeMusic(false);
+        auto start = m_startPosObject;
+        auto settings = start ? start->m_startSettings : nullptr;
+        if (settings && Config::get().smartStart && !m_isPlatformer) {
             StartState original(*settings);
-            inferStart(this,start).apply(*settings);
+            f.practice.infer(this, start).apply(*settings);
             protectSession(this);
             PlayLayer::resetLevel();
             original.apply(*settings);
         } else {
             PlayLayer::resetLevel();
         }
+        f.runStart = !m_isPlatformer && (m_startPosObject || f.loadedCheckpoint) ?
+            static_cast<float>(preciseProgress()) : 0.f;
+        f.resetting = false;
+        refreshPracticeMusic(true);
     }
     void levelComplete() {
-        auto& f=*m_fields.self();
+        auto& f = *m_fields.self();
+        if (f.finished) return;
+        f.finished = true;
+        if (!m_isPlatformer) trackRun(100.f);
+        refreshTint();
         f.audio.end();
+        updateAttemptAssist();
         Replay::get().stop();
-        if(!assisted(this)) { PlayLayer::levelComplete(); return; }
-        if(f.finished) return;
-        f.finished=true;
-        std::string info="Assisted session. Progress withheld.";
-        if(f.usedNoclip) {
-            info+=fmt::format("\n\n<cc>{} prevented deaths</c>\n{:.2f}% clean time",f.stats.deaths,f.stats.accuracy());
-            if(f.stats.deaths) info+=fmt::format("\nFirst {:.1f}%    Last {:.1f}%",f.stats.first,f.stats.last);
+        assisted(this);
+        if (Config::get().cleanPractice && m_isPracticeMode && !m_startPosObject &&
+            !f.loadedCheckpoint && !f.ranWithAssist && !m_isTestMode) {
+            m_isPracticeMode = false;
         }
-        geode::createQuickPopup("Pulse  /  Run results",info,"Exit","Retry",
-            [this](auto*,bool retry){ if(PlayLayer::get()!=this) return; if(retry) resetLevel(); else onQuit(); });
+        PlayLayer::levelComplete();
     }
-    void onQuit() { m_fields->audio.end(); PlayLayer::onQuit(); }
+    static void addEndStats(PlayLayer* play, CCNode* panel) {
+        if (!play || !panel) return;
+        auto const& f = *static_cast<PulsePlay*>(play)->m_fields.self();
+        auto const& c = Config::get();
+        auto size = CCDirector::get()->getWinSize();
+        if (c.cheatIndicator) {
+            auto dot = CCDrawNode::create();
+            dot->setID("pulse-cheat-indicator");
+            CCPoint position{size.width * .5f - 150.f, size.height * .5f + 91.f};
+            auto background = panel->getChildByID("background");
+            if (!background) background = panel->getChildByType<CCScale9Sprite>(0);
+            if (background) {
+                auto bounds = background->boundingBox();
+                position = CCPoint{bounds.getMinX() + 15.f, bounds.getMaxY() - 15.f};
+            }
+            dot->setPosition(position);
+            paintCheatDot(dot, f.ranWithAssist);
+            panel->addChild(dot, 10);
+        }
+        if (!f.usedNoclip) return;
+
+        auto deaths = CCLabelBMFont::create(fmt::format("Deaths: {}", f.stats.deaths).c_str(), "goldFont.fnt");
+        auto accuracy = CCLabelBMFont::create(
+            fmt::format("Accuracy: {:.2f}%", f.stats.accuracy()).c_str(), "goldFont.fnt");
+        auto summary = panel->getChildByID("summary-container");
+        if (!summary || !summary->getLayout()) {
+            std::vector<Ref<CCLabelBMFont>> labels;
+            for (auto child : CCArrayExt<CCNode*>(panel->getChildren())) {
+                auto label = typeinfo_cast<CCLabelBMFont*>(child);
+                if (!label) continue;
+                std::string_view text = label->getString();
+                if (text.starts_with("Attempts") || text.starts_with("Jumps") ||
+                    text.starts_with("Time") || text.starts_with("Points")) labels.emplace_back(label);
+            }
+            std::ranges::sort(labels, {}, [](auto const& label) { return label->getPositionY(); });
+            summary = CCNode::create();
+            summary->setAnchorPoint({.5f,.5f});
+            summary->setContentSize({230.f, 80.f});
+            summary->setPosition({size.width * .5f, size.height * .5f + 9.f});
+            auto layout = ColumnLayout::create();
+            layout->setGap(2.f);
+            layout->setAutoScale(true);
+            layout->setDefaultScaleLimits(.24f, .6f);
+            summary->setLayout(layout);
+            panel->addChild(summary, 10);
+            for (auto& label : labels) {
+                label->removeFromParentAndCleanup(false);
+                summary->addChild(label);
+            }
+        }
+        auto intervals = std::make_shared<std::vector<CollisionInterval> const>(f.stats.collisionIntervals);
+        auto deathsMenu = makeDeathHistoryButton(deaths,intervals,play->m_isPlatformer);
+        auto accuracyMenu = makeDeathHistoryButton(accuracy,intervals,play->m_isPlatformer);
+        deathsMenu->setID("pulse-noclip-deaths");
+        accuracyMenu->setID("pulse-noclip-accuracy");
+        // The native summary layout runs bottom to top.
+        summary->addChild(accuracyMenu, -2);
+        summary->addChild(deathsMenu, -1);
+        summary->sortAllChildren();
+        summary->updateLayout();
+    }
+    void onQuit() {
+        m_fields->audio.end();
+        PlayLayer::onQuit();
+    }
     void onExit() {
         m_fields->audio.end();
         clicks.clear(); Replay::get().stop();
-        clearStartPositions(this);
         PlayLayer::onExit();
         if(guarded==this) guarded=nullptr;
+    }
+};
+
+namespace {
+void recordTrailCollision(PlayLayer* play, PlayerObject* player) {
+    PulsePlay::recordCollision(play, player);
+}
+void recordTrailClick(PlayLayer* play, bool first) {
+    PulsePlay::markTrailClick(play, first);
+}
+}
+
+bool pulse::switchStart(PlayLayer* play, int direction) {
+    return PulsePlay::chooseStart(play, direction);
+}
+
+void pulse::refreshPracticeMusic(PlayLayer* play) {
+    PulsePlay::refreshMusic(play);
+}
+
+class $modify(PulseEndStats, EndLevelLayer) {
+    void customSetup() {
+        EndLevelLayer::customSetup();
+        PulsePlay::addEndStats(m_playLayer, m_mainLayer);
     }
 };

@@ -1,7 +1,20 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include "Config.hpp"
 using namespace geode::prelude;
+namespace {
+WeakRef<PauseLayer> currentPause;
+}
+
+void pulse::refreshPauseVisibility() {
+    if (auto pause = currentPause.lock()) pause->setVisible(!Config::get().hidePause);
+}
+
 class $modify(PulsePause,PauseLayer) {
+    void customSetup() override {
+        PauseLayer::customSetup();
+        currentPause = this;
+        pulse::refreshPauseVisibility();
+    }
     template<class F> void confirm(char const* prompt,F action) {
         Ref<PauseLayer> owner=this;
         geode::createQuickPopup("Confirm",prompt,"Cancel","Continue",[owner,action](auto*,bool ok){

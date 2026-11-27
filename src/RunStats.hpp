@@ -1,25 +1,32 @@
 #pragma once
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <set>
 #include <utility>
+#include <vector>
 namespace pulse {
+struct CollisionInterval {
+    double start;
+    double end;
+    bool operator==(CollisionInterval const&) const = default;
+};
+
 // Identity only: obstacle/player pointers are never dereferenced by the tracker.
 struct RunStats {
     using Contact=std::pair<std::uintptr_t,std::uintptr_t>;
     std::set<Contact> previous, current;
-    unsigned deaths=0;
     double totalTime=0, collisionTime=0;
-    float first=0,last=0;
-    std::array<float,6> history{};
-    bool hit(Contact id,float percent) {
-        if (!current.insert(id).second || previous.contains(id)) return false;
-        if (!deaths) first=percent;
-        if (deaths<history.size()) history[deaths]=percent;
-        ++deaths;
-        last=percent;
-        return true;
+    std::size_t deaths = 0;
+    std::vector<CollisionInterval> collisionIntervals;
+    bool hit(Contact id, double location) {
+        if (previous.empty() && current.empty()) {
+            collisionIntervals.push_back({location, location});
+        } else {
+            collisionIntervals.back().end = location;
+        }
+        bool newDeath = current.insert(id).second && !previous.contains(id);
+        deaths += newDeath;
+        return newDeath;
     }
     void finishSample(double dt) {
         if(dt>0) {

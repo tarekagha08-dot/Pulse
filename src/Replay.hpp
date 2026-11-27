@@ -8,6 +8,7 @@
 #include <sstream>
 #include <vector>
 #include <Geode/Geode.hpp>
+#include <asp/fs/std.hpp>
 namespace pulse {
 struct Replay {
     enum Mode { Idle, Record, Play };
@@ -19,7 +20,7 @@ struct Replay {
     std::vector<Event> events;
     std::string name="practice";
     static Replay& get() { static Replay r; return r; }
-    static std::filesystem::path folder() { return geode::Mod::get()->getSaveDir()/"replays"; }
+    static std::filesystem::path folder() { return (geode::Mod::get()->getSaveDir()/"replays").toStdPath(); }
     std::filesystem::path path() const {return folder()/(name+".pulse");}
     bool setName(std::string s) {
         if(s.empty() || s.size()>48 || !std::all_of(s.begin(),s.end(),[](unsigned char c){return std::isalnum(c)||c=='-'||c=='_';})) return false;
