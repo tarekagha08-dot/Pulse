@@ -56,8 +56,8 @@ bool PracticeState::switchTo(PlayLayer* play, int direction) {
 
     protectSession(play);
     play->removeAllCheckpoints();
-    play->m_currentCheckpoint = nullptr;
-    play->setStartPosObject(next);
+    play->m_activatedCheckpoint = nullptr;
+    play->switchToStartPosObject(next);
     if (play->m_isPracticeMode) {
         play->resetLevelFromStart();
     } else {
