@@ -20,7 +20,7 @@ void PracticeState::addObject(GameObject* object) {
     }
 }
 
-void PracticeState::finishLoading() {
+void PracticeState::finishLoading(PlayLayer* play) {
     std::erase_if(m_positions, [](auto const& start) {
         return !start->m_startSettings || start->m_startSettings->m_disableStartPos;
     });
@@ -29,11 +29,14 @@ void PracticeState::finishLoading() {
     });
     std::ranges::stable_sort(m_portals, {}, &Portal::x);
     m_loaded = true;
+
+    auto const& config = Config::get();
+    if (config.startSwitcher && !m_positions.empty() && (!config.startNoPractice || !play->m_isPracticeMode)) {
+        play->setActiveStartPosObject(m_positions.back().data());
+    }
 }
 
 int PracticeState::selectedIndex(PlayLayer* play) const {
-    if (m_selected >= 0) return m_selected;
-
     auto current = std::ranges::find_if(m_positions, [play](auto const& start) {
         return start.data() == play->m_startPosObject;
     });
@@ -51,21 +54,10 @@ bool PracticeState::switchTo(PlayLayer* play, int direction) {
     if (!canSwitch(play)) return false;
 
     auto const count = static_cast<int>(m_positions.size()) + 1;
-    m_selected = (selectedIndex(play) + direction + count) % count;
-    auto next = m_selected == 0 ? nullptr : m_positions[m_selected - 1].data();
+    auto index = (selectedIndex(play) + direction + count) % count;
+    auto next = index == 0 ? nullptr : m_positions[index - 1].data();
 
-    protectSession(play);
-    play->removeAllCheckpoints();
-    play->m_activatedCheckpoint = nullptr;
     play->switchToStartPosObject(next);
-    if (play->m_isPracticeMode) {
-        play->resetLevelFromStart();
-    } else {
-        play->resetLevel();
-    }
-    // The game derives the song offset from the newly reset state.
-    play->startMusic();
-    play->updateTestModeLabel();
     return true;
 }
 

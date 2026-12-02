@@ -52,6 +52,7 @@ constexpr CosmeticOption cosmetics[] = {
     {"No portal lightning",&Config::noPortalLightning},
     {"No robot fire",&Config::noRobotFire},
     {"No swing fire",&Config::noSwingFire},
+    {"No ship fire",&Config::noShipFire},
 };
 constexpr std::array colorNames{
     "Hazards", "Solids", "Passable", "Touchables", "Player outer", "Player inner", "Player rotated",
@@ -450,7 +451,7 @@ class Console final : public Popup {
         toggle(1,"Death object only",DeathObjectOnlyToggle,c.deathObjectOnly);
         toggle(1,"Show during noclip",DeathOnNoclipToggle,c.deathOnNoclip);
         toggle(1,"Hitbox trail",TrailToggle,c.hitboxTrail);
-        toggle(1,"Highlight click frames",TrailClicksToggle,c.trailClicks);
+        toggle(1,"Highlight held inputs",TrailClicksToggle,c.trailClicks);
         toggle(1,"Collision outlines",12,c.contact);
         trailSamplesInput = integer(1,"Trail samples",c.trailLength,ApplyTrailSamples);
         slider(1,"Collision flash (ms)",c.duration,200,500);
@@ -461,7 +462,7 @@ class Console final : public Popup {
 
         constexpr char const* cosmeticSections[] = {"Screen & camera","Player","Effects"};
         for (int i = 0; i < static_cast<int>(std::size(cosmetics)); ++i) {
-            if (i % 7 == 0) section(2,cosmeticSections[i / 7]);
+            if (i % 7 == 0 && i < 7 * static_cast<int>(std::size(cosmeticSections))) section(2,cosmeticSections[i / 7]);
             auto const& option = cosmetics[i];
             toggle(2,option.name,FirstCosmetic+i,c.*option.setting);
         }

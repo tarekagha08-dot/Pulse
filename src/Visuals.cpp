@@ -53,6 +53,12 @@ public:
             hide(player->m_iconGlow);
             hide(player->m_vehicleGlow);
         }
+        if (c.hidePlayer || c.noShipFire) {
+            if (auto fire = player->m_shipClickParticles) {
+                hide(fire);
+                hide(fire->getBatchNode());
+            }
+        }
         if (c.hidePlayer || c.noRobotFire) {
             hide(player->m_robotFire);
             hide(player->m_robotBurstParticles);

@@ -19,7 +19,7 @@ struct Config {
     bool hidePause = false, hidePlayer = false, noCamera = false, noCameraZoom = false;
     bool noGhostTrail = false, noGlow = false, noMirror = false, noOrbRing = false;
     bool layoutMode = false, noParticles = false, noPortalLightning = false, noPulse = false;
-    bool noRobotFire = false, noShaders = false, noSwingFire = false, noTrail = false;
+    bool noRobotFire = false, noShipFire = false, noShaders = false, noSwingFire = false, noTrail = false;
     int captureMode=0;
     int theme=0,uiScale=68,animMs=250,altKey=0;
     bool autoFocus=false,manualSafe=false;
@@ -55,7 +55,7 @@ struct Config {
             LOAD(unlimitedCheckpoints); LOAD(respawnDelayMs);
             LOAD(hidePause); LOAD(hidePlayer); LOAD(noCamera); LOAD(noCameraZoom);
             LOAD(noGhostTrail); LOAD(noGlow); LOAD(noMirror); LOAD(noOrbRing);
-            LOAD(layoutMode); LOAD(noParticles); LOAD(noPortalLightning); LOAD(noPulse); LOAD(noRobotFire);
+            LOAD(layoutMode); LOAD(noParticles); LOAD(noPortalLightning); LOAD(noPulse); LOAD(noRobotFire); LOAD(noShipFire);
             LOAD(noShaders); LOAD(noSwingFire); LOAD(noTrail);
             for(int i=0;i<Count;++i)
                 v.anchor[i]=std::clamp(m->getSavedValue<int>("hud-anchor-"+std::to_string(i),0),0,5);
@@ -117,7 +117,7 @@ struct Config {
         SAVE(unlimitedCheckpoints); SAVE(respawnDelayMs);
         SAVE(hidePause); SAVE(hidePlayer); SAVE(noCamera); SAVE(noCameraZoom);
         SAVE(noGhostTrail); SAVE(noGlow); SAVE(noMirror); SAVE(noOrbRing);
-        SAVE(layoutMode); SAVE(noParticles); SAVE(noPortalLightning); SAVE(noPulse); SAVE(noRobotFire);
+        SAVE(layoutMode); SAVE(noParticles); SAVE(noPortalLightning); SAVE(noPulse); SAVE(noRobotFire); SAVE(noShipFire);
         SAVE(noShaders); SAVE(noSwingFire); SAVE(noTrail);
         for(int i=0;i<Count;++i) m->setSavedValue("hud-anchor-"+std::to_string(i),anchor[i]);
         SAVE(captureMode); SAVE(theme); SAVE(uiScale); SAVE(animMs); SAVE(altKey); SAVE(autoFocus); SAVE(manualSafe);
