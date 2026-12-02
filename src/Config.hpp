@@ -35,7 +35,8 @@ struct Config {
     static constexpr int minTrailSamples = 4, maxTrailSamples = 480;
     int trailLength = 24, waveWidth = 100, targetFps = 144;
     int percentageDecimals = 2, tintOpacity = 19, tintTime = 180;
-    bool speedhackAudio = false, trailClicks = true;
+    bool speedhackAudio = false, trailClicks = true, trailPresses = true;
+    bool quickChests = false;
     int transitionSpeed = 100;
     bool unlockChallenge = false, unlockKeymaster = false, unlockMainLevels = false;
     bool unlockTreasureRoom = false, unlockIcons = false, unlockShops = false, unlockVaults = false;
@@ -73,7 +74,7 @@ struct Config {
         LOAD(unlockChallenge); LOAD(unlockKeymaster); LOAD(unlockMainLevels);
         LOAD(unlockTreasureRoom); LOAD(unlockIcons); LOAD(unlockShops); LOAD(unlockVaults);
         LOAD(editorSliderLimit); LOAD(editorTextLength); LOAD(musicCustomizer);
-        LOAD(trailClicks); LOAD(transitionSpeed);
+        LOAD(trailClicks); LOAD(trailPresses); LOAD(quickChests); LOAD(transitionSpeed);
 #undef LOAD
             v.threshold=std::clamp(v.threshold,1,100);
             v.duration=std::clamp(v.duration,200,500);
@@ -133,7 +134,7 @@ struct Config {
         SAVE(unlockChallenge); SAVE(unlockKeymaster); SAVE(unlockMainLevels);
         SAVE(unlockTreasureRoom); SAVE(unlockIcons); SAVE(unlockShops); SAVE(unlockVaults);
         SAVE(editorSliderLimit); SAVE(editorTextLength); SAVE(musicCustomizer);
-        SAVE(trailClicks); SAVE(transitionSpeed);
+        SAVE(trailClicks); SAVE(trailPresses); SAVE(quickChests); SAVE(transitionSpeed);
 #undef SAVE
         for (size_t i = 0; i < colors.size(); ++i)
             m->setSavedValue("overlay-color-" + std::to_string(i), colors[i]);

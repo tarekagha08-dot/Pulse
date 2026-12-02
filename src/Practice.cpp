@@ -14,7 +14,7 @@ void PracticeState::addObject(GameObject* object) {
             break;
         case 12: case 13: case 47: case 111: case 660: case 745: case 1331: case 1933:
         case 200: case 201: case 202: case 203: case 1334:
-        case 99: case 101: case 286: case 287: case 45: case 46: case 10: case 11:
+        case 99: case 101: case 286: case 287: case 45: case 46: case 10: case 11: case 2926:
             m_portals.push_back({object->getPositionX(), object->m_objectID});
             break;
     }
@@ -76,9 +76,17 @@ void StartState::apply(LevelSettingsObject& settings) const {
 
 StartState PracticeState::infer(PlayLayer* play, StartPosObject* start) const {
     StartState original(*start->m_startSettings);
-    if (!m_loaded || !play->m_levelSettings || play->m_isPlatformer) return original;
+    auto const& authored = *start->m_startSettings;
+    auto level = play->m_levelSettings;
+    if (!m_loaded || !level || play->m_isPlatformer) return original;
 
-    StartState state(*play->m_levelSettings);
+    // Online StartPos settings are authored for this exact spawn. X-order cannot
+    // reconstruct states reached through pads, orbs, or non-linear routes.
+    if (authored.m_online || authored.m_reverseGameplay || authored.m_rotateGameplay || authored.m_spawnGroup != 0 ||
+        authored.m_targetOrder != 0 || authored.m_targetChannel != 0 || level->m_reverseGameplay ||
+        level->m_rotateGameplay) return original;
+
+    StartState state(*level);
     auto const x = start->getPositionX();
     for (auto portal : m_portals) {
         if (portal.x >= x) break;
@@ -104,6 +112,7 @@ StartState PracticeState::infer(PlayLayer* play, StartPosObject* start) const {
             case 46: state.mirror = false; break;
             case 10: state.flipped = false; break;
             case 11: state.flipped = true; break;
+            case 2926: state.flipped = !state.flipped; break;
         }
     }
     return state;

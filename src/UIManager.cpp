@@ -22,7 +22,7 @@ enum Control {
     ChallengeToggle = 450, KeymasterToggle, MainLevelsToggle, TreasureRoomToggle, IconsToggle,
     ShopsToggle, VaultsToggle, SliderLimitToggle, TextLengthToggle, MusicCustomizerToggle,
     ApplyMenuSong, ApplyPracticeSong, TrailClicksToggle, DeathObjectOnlyToggle, DeathOnNoclipToggle,
-    UnlimitedCheckpointsToggle, ApplyRespawnDelay, CopyLevelID, CloseConsole, LayoutModeToggle,
+    UnlimitedCheckpointsToggle, ApplyRespawnDelay, CopyLevelID, CloseConsole, LayoutModeToggle, QuickChestsToggle, TrailPressesToggle,
     FirstDropdown = 600, FirstCosmetic = 700
 };
 enum Section { StartPosArrows, HitboxColors, HudSettings, BypassSettings, InterfaceSettings, Keybinds, ConfirmActions, SectionCount };
@@ -56,7 +56,7 @@ constexpr CosmeticOption cosmetics[] = {
 };
 constexpr std::array colorNames{
     "Hazards", "Solids", "Passable", "Touchables", "Player outer", "Player inner", "Player rotated",
-    "Noclip tint color", "Wave trail color", "Click highlight color"
+    "Noclip tint color", "Wave trail color", "Held-input color", "Press marker color"
 };
 class Console final : public Popup {
     CCNode* content=nullptr;
@@ -433,6 +433,7 @@ class Console final : public Popup {
         toggle(0,"Auto-undeafen",16,c.restore);
         slider(0,"Deafen at (%)",c.threshold,1,100);
         toggle(0,"Auto-download songs",AutoDownloadToggle,c.autoDownload);
+        toggle(0,"Quick Chests",QuickChestsToggle,c.quickChests);
         command(0,std::string("Noclip key: ")+keys[c.key],17);
         command(0,"Copy level ID",CopyLevelID);
 
@@ -452,12 +453,14 @@ class Console final : public Popup {
         toggle(1,"Show during noclip",DeathOnNoclipToggle,c.deathOnNoclip);
         toggle(1,"Hitbox trail",TrailToggle,c.hitboxTrail);
         toggle(1,"Highlight held inputs",TrailClicksToggle,c.trailClicks);
+        toggle(1,"Mark jump presses",TrailPressesToggle,c.trailPresses);
         toggle(1,"Collision outlines",12,c.contact);
         trailSamplesInput = integer(1,"Trail samples",c.trailLength,ApplyTrailSamples);
         slider(1,"Collision flash (ms)",c.duration,200,500);
         if (dropdown(1,"Hitbox colors",HitboxColors)) {
             for (int i = 0; i <= PlayerRotated; ++i) color(1,static_cast<OverlayColor>(i));
             color(1,TrailClick);
+            color(1,TrailPress);
         }
 
         constexpr char const* cosmeticSections[] = {"Screen & camera","Player","Effects"};
@@ -670,6 +673,8 @@ class Console final : public Popup {
         case CleanPracticeToggle:c.cleanPractice=!c.cleanPractice;break;
         case AutoDownloadToggle:c.autoDownload=!c.autoDownload;break;
         case TrailClicksToggle:c.trailClicks=!c.trailClicks;break;
+        case TrailPressesToggle:c.trailPresses=!c.trailPresses;break;
+        case QuickChestsToggle:c.quickChests=!c.quickChests;break;
         case DeathObjectOnlyToggle:c.deathObjectOnly=!c.deathObjectOnly;break;
         case DeathOnNoclipToggle:c.deathOnNoclip=!c.deathOnNoclip;break;
         case TrailToggle:c.hitboxTrail=!c.hitboxTrail;break;

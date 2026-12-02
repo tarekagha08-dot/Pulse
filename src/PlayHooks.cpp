@@ -172,7 +172,13 @@ void assisted(PlayLayer* play) {
     if (c.manualSafe || (c.autoSafe && assistEnabled(c))) protectSession(play);
 }
 
+bool jumpHeld(PlayerObject* player) {
+    auto jump = player->m_holdingButtons.find(jumpButton);
+    return jump != player->m_holdingButtons.end() && jump->second;
+}
+
 void recordTrailCollision(PlayLayer* play, PlayerObject* player);
+void recordTrailPress(PlayLayer* play, PlayerObject* player);
 }
 
 class $modify(PulseClock,GJBaseGameLayer) {
@@ -228,7 +234,15 @@ class $modify(PulseCompletionSave, GameStatsManager) {
         GameStatsManager::completedLevel(level);
     }
 };
-class $modify(PulsePlayerDeath,PlayerObject) {
+class $modify(PulsePlayer,PlayerObject) {
+    bool pushButton(PlayerButton button) {
+        auto const& c = Config::get();
+        if (static_cast<int>(button) == jumpButton && c.hitboxTrail && c.trailPresses &&
+            !m_inputsLocked && !m_isLocked && !m_controlsDisabled && !jumpHeld(this)) {
+            if (auto play = PlayLayer::get()) recordTrailPress(play,this);
+        }
+        return PlayerObject::pushButton(button);
+    }
     void playerDestroyed(bool noEffects) {
         auto play=PlayLayer::get();
         if(!forwardingDeath && invincible(play,this)) {
@@ -253,8 +267,10 @@ class $modify(PulsePlay,PlayLayer) {
             CCRect outer, inner;
             unsigned progressTick;
             bool held;
+            std::optional<CCRect> press;
         };
         std::array<std::deque<TrailSample>, 2> trail;
+        std::array<std::optional<CCRect>, 2> pendingPress;
         bool resetting = false, loadedCheckpoint = false;
         bool ranWithAssist = false, syncedByPulse = false;
         CCDrawNode* liveHitboxes = nullptr;
@@ -311,11 +327,21 @@ class $modify(PulsePlay,PlayLayer) {
         return (m_player1 && m_player1->m_isDead) ||
             (m_gameState.m_isDualMode && m_player2 && m_player2->m_isDead);
     }
+    bool canRecordTrail(PlayerObject* player) {
+        return player && !player->m_isDead && !m_isPaused && !m_levelEndAnimationStarted &&
+            !m_fields->resetting && !m_fields->finished &&
+            (player == m_player1 || (player == m_player2 && m_gameState.m_isDualMode));
+    }
+    static void recordPress(PlayLayer* play, PlayerObject* player) {
+        auto hook = static_cast<PulsePlay*>(play);
+        if (!hook->canRecordTrail(player) || !play->m_started) return;
+        // Preserve the hitbox before the native press can change position or velocity.
+        hook->m_fields->pendingPress[player == play->m_player1 ? 0 : 1] = player->getObjectRect();
+    }
     static void recordCollision(PlayLayer* play, PlayerObject* player) {
-        if (!player || player->m_isDead ||
-            (player != play->m_player1 && (player != play->m_player2 || !play->m_gameState.m_isDualMode))) return;
-        auto& f = *static_cast<PulsePlay*>(play)->m_fields.self();
-        if (f.resetting || f.finished || play->m_isPaused || play->m_levelEndAnimationStarted) return;
+        auto hook = static_cast<PulsePlay*>(play);
+        if (!hook->canRecordTrail(player)) return;
+        auto& f = *hook->m_fields.self();
 
         size_t index = player == play->m_player1 ? 0 : 1;
         auto& samples = f.trail[index];
@@ -323,14 +349,15 @@ class $modify(PulsePlay,PlayLayer) {
         auto const inner = player->getObjectRect(.3f,.3f);
         auto const tick = play->m_gameState.m_currentProgress;
         // Collision checks use the position after this player's movement step.
-        auto jump = player->m_holdingButtons.find(jumpButton);
-        bool held = jump != player->m_holdingButtons.end() && jump->second;
+        auto held = jumpHeld(player);
+        auto press = std::exchange(f.pendingPress[index],std::nullopt);
         if (!samples.empty() && samples.back().progressTick == tick &&
             outer.equals(samples.back().outer) && inner.equals(samples.back().inner)) {
             samples.back().held = held;
+            if (press) samples.back().press = press;
             return;
         }
-        samples.push_back({outer,inner,tick,held});
+        samples.push_back({outer,inner,tick,held,press});
         while (samples.size() > static_cast<size_t>(Config::get().trailLength)) samples.pop_front();
     }
     void drawTrail(CCDrawNode* node) {
@@ -348,6 +375,19 @@ class $modify(PulsePlay,PlayLayer) {
                 inner.a *= fade;
                 drawHitboxRect(node,sample.outer,outer,highlight ? .16f : 0.f);
                 drawHitboxRect(node,sample.inner,inner,0.f);
+            }
+        }
+        if (!Config::get().trailPresses) return;
+
+        auto color = overlayColor(TrailPress);
+        for (auto const& samples : m_fields->trail) {
+            auto first = std::max(0, static_cast<int>(samples.size()) - length);
+            for (auto i = static_cast<size_t>(first); i < samples.size(); ++i) {
+                auto const& press = samples[i].press;
+                if (!press) continue;
+                drawHitboxRect(node,*press,color,0.f);
+                node->drawCircle({press->getMidX(),press->getMaxY() + 3.5f},2.6f,color,.5f,
+                    {.1f,.12f,.15f,1.f},16);
             }
         }
     }
@@ -504,8 +544,10 @@ class $modify(PulsePlay,PlayLayer) {
         }
         if (!c.hitboxTrail) {
             for (auto& samples : f.trail) samples.clear();
+            f.pendingPress = {};
         } else if (alive && !m_gameState.m_isDualMode) {
             f.trail[1].clear();
+            f.pendingPress[1].reset();
         }
         if (!f.drewContacts && f.remaining > 0 && (f.remaining -= dt) <= 0) {
             if (f.marks) f.marks->setVisible(false);
@@ -656,6 +698,7 @@ class $modify(PulsePlay,PlayLayer) {
         f.remaining = 0;
         f.tintUntil = {};
         f.deathSnapshot = f.drewContacts = false;
+        f.pendingPress = {};
         for (auto& samples : f.trail) samples.clear();
         for (auto node : {f.marks, f.liveHitboxes, f.deathHitboxes}) {
             if (!node) continue;
@@ -773,6 +816,9 @@ class $modify(PulsePlay,PlayLayer) {
 namespace {
 void recordTrailCollision(PlayLayer* play, PlayerObject* player) {
     PulsePlay::recordCollision(play, player);
+}
+void recordTrailPress(PlayLayer* play, PlayerObject* player) {
+    PulsePlay::recordPress(play,player);
 }
 }
 

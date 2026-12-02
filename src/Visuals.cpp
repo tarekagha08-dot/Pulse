@@ -1,4 +1,6 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/CCActionInterval.hpp>
+#include <Geode/binding/RewardUnlockLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/CameraTriggerGameObject.hpp>
 #include <Geode/modify/EffectGameObject.hpp>
@@ -380,5 +382,21 @@ class $modify(PulseVideoMenu, MenuLayer) {
         if (!MenuLayer::init()) return false;
         pulse::refreshFpsOverride();
         return true;
+    }
+};
+
+class $modify(PulseChestAnimation, CCActionInterval) {
+    void step(float dt) override {
+        if (Config::get().quickChests) {
+            auto target = getTarget();
+            for (auto node = target; node; node = node->getParent()) {
+                auto chest = typeinfo_cast<RewardUnlockLayer*>(node);
+                if (!chest) continue;
+                // Keep the popup's 10-second connection timeout on its normal clock.
+                if (chest->m_chestSprite && (node != target || getDuration() < 5.f)) dt *= 4.f;
+                break;
+            }
+        }
+        CCActionInterval::step(dt);
     }
 };
