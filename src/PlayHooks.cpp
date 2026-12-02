@@ -179,6 +179,7 @@ bool jumpHeld(PlayerObject* player) {
 
 void recordTrailCollision(PlayLayer* play, PlayerObject* player);
 void recordTrailPress(PlayLayer* play, PlayerObject* player);
+void refreshPlayHud(PlayLayer* play, float dt);
 }
 
 class $modify(PulseClock,GJBaseGameLayer) {
@@ -220,6 +221,9 @@ class $modify(PulseClock,GJBaseGameLayer) {
             replay.time+=dt;
         }
         GJBaseGameLayer::update(dt);
+        if (play && static_cast<GJBaseGameLayer*>(play) == this && PlayLayer::get() == play) {
+            refreshPlayHud(play,dt);
+        }
     }
 };
 class $modify(PulseSave,GJGameLevel) {
@@ -277,11 +281,13 @@ class $modify(PulsePlay,PlayLayer) {
         bool deathSnapshot = false, drewContacts = false;
         unsigned attempt=0;
         std::array<CCLabelBMFont*,Count> labels{};
-        Clock::time_point entered=Clock::now(), attemptStart=entered, sampleTime=entered;
-        unsigned sampleFrame=0;
-        bool timing=false;
-        float fps = 0, runStart = 0, bestStart = 0, bestEnd = 0;
-        float remaining=0, hudClock=1;
+        Clock::time_point entered=Clock::now(), attemptStart=entered, lastHudFrame{};
+        unsigned hudFrame = 0;
+        HudNumber progressDisplay, accuracyDisplay, bestDisplay, frameSeconds;
+        float runStart = 0, bestStart = 0, bestEnd = 0;
+        float displayedBestStart = 0;
+        double fps = 0.;
+        float remaining=0, controlsClock=1;
         bool finished=false, usedNoclip=false;
     };
     CCDrawNode* drawing(CCDrawNode*& slot) {
@@ -386,8 +392,6 @@ class $modify(PulsePlay,PlayLayer) {
                 auto const& press = samples[i].press;
                 if (!press) continue;
                 drawHitboxRect(node,*press,color,0.f);
-                node->drawCircle({press->getMidX(),press->getMaxY() + 3.5f},2.6f,color,.5f,
-                    {.1f,.12f,.15f,1.f},16);
             }
         }
     }
@@ -569,26 +573,37 @@ class $modify(PulsePlay,PlayLayer) {
             f.liveHitboxes->setVisible(false);
         }
         refreshTint();
-        if (!c.noclip) {
-            if (f.labels[Deaths]) f.labels[Deaths]->setVisible(false);
-            if (f.labels[Accuracy]) f.labels[Accuracy]->setVisible(false);
+        if (alive && !m_isPlatformer) trackRun(static_cast<float>(preciseProgress()));
+    }
+    static void refreshHud(PlayLayer* play, float dt) {
+        static_cast<PulsePlay*>(play)->updateHud(dt);
+    }
+    void updateHud(float dt) {
+        auto& f = *m_fields.self();
+        auto const& c = Config::get();
+        if (!m_uiLayer || f.resetting) return;
+
+        f.controlsClock += dt;
+        if (f.controlsClock >= .1f) {
+            f.practice.refreshControls(this,m_uiLayer);
+            f.controlsClock = 0;
         }
-        auto now=Clock::now();
-        auto director=CCDirector::get();
-        unsigned frame=director->getTotalFrames();
-        if(!f.timing) { f.sampleFrame=frame; f.timing=true; }
-        double elapsed=std::chrono::duration<double>(now-f.sampleTime).count();
-        if(elapsed>=.5) {
-            f.fps=(frame-f.sampleFrame)/elapsed; f.sampleFrame=frame; f.sampleTime=now;
+
+        auto director = CCDirector::get();
+        auto now = Clock::now();
+        auto frame = director->getTotalFrames();
+        auto frameCount = frame - f.hudFrame;
+        double elapsed = f.lastHudFrame == Clock::time_point{} ? 0. :
+            std::chrono::duration<double>(now - f.lastHudFrame).count();
+        if (f.lastHudFrame != Clock::time_point{} && frameCount == 0) return;
+        f.lastHudFrame = now;
+        f.hudFrame = frame;
+        if (elapsed > .20) {
+            f.frameSeconds.reset();
+        } else if (elapsed > 0. && frameCount > 0) {
+            f.fps = 1. / f.frameSeconds.update(elapsed / frameCount,elapsed,.35);
         }
-        float percent = m_isPlatformer ? 0.f : static_cast<float>(preciseProgress());
-        if (alive && !m_isPlatformer) trackRun(percent);
-        f.hudClock+=dt;
-        if (!m_uiLayer) return;
-        if (f.hudClock >= .1f) {
-            f.practice.refreshControls(this, m_uiLayer);
-            f.hudClock = 0;
-        }
+
         if (c.cheatIndicator) {
             if (!f.indicator) {
                 f.indicator = CCDrawNode::create();
@@ -607,6 +622,17 @@ class $modify(PulsePlay,PlayLayer) {
             f.indicator->setVisible(false);
         }
         expireClicks(now);
+        if (!c.noclip) f.accuracyDisplay.reset();
+        if (f.displayedBestStart != f.bestStart) {
+            f.bestDisplay.reset();
+            f.displayedBestStart = f.bestStart;
+        }
+        bool running = !f.finished && !playerDied();
+        double exactProgress = m_isPlatformer ? 0. : preciseProgress();
+        double exactAccuracy = c.noclip ? f.stats.accuracy() : 100.;
+        double percent = running ? f.progressDisplay.update(exactProgress,elapsed) : exactProgress;
+        double accuracy = running && c.noclip ? f.accuracyDisplay.update(exactAccuracy,elapsed) : exactAccuracy;
+        double best = running ? f.bestDisplay.update(f.bestEnd,elapsed) : f.bestEnd;
         std::array<int,6> rows{};
         auto size=director->getWinSize();
         float scale=.30f*c.hudScale/100.f;
@@ -624,7 +650,7 @@ class $modify(PulsePlay,PlayLayer) {
             switch(i) {
                 case Attempt:value=fmt::format("Try {}",std::max(1u,f.attempt));break;
                 case Deaths:value=fmt::format("Deaths {}",f.stats.deaths);break;
-                case Accuracy:value=fmt::format("{:.2f}% accuracy",f.stats.accuracy());break;
+                case Accuracy:value=fmt::format("{:.2f}% accuracy",accuracy);break;
                 case Progress:value=m_isPlatformer?"Progress --":fmt::format("{:.2f}%",percent);break;
                 case Fps:value=fmt::format("{:.0f} FPS",f.fps);break;
                 case Cps:value=fmt::format("{} CPS",clicks.size());break;
@@ -648,7 +674,7 @@ class $modify(PulsePlay,PlayLayer) {
                 }
                 case Best:
                     value = m_isPlatformer ? "Best run --" :
-                        fmt::format("Best run {:.2f}% - {:.2f}%", f.bestStart, f.bestEnd);
+                        fmt::format("Best run {:.2f}% - {:.2f}%", f.bestStart, best);
                     break;
             }
             int slot=c.anchor[i];
@@ -688,7 +714,10 @@ class $modify(PulsePlay,PlayLayer) {
         Replay::get().reset();
         clicks.clear();
         f.attemptStart = Clock::now();
-        f.hudClock = 1;
+        f.controlsClock = 1;
+        f.progressDisplay.reset();
+        f.accuracyDisplay.reset();
+        f.bestDisplay.reset();
         ++f.attempt;
         f.audio.reset();
         f.stats = {};
@@ -819,6 +848,9 @@ void recordTrailCollision(PlayLayer* play, PlayerObject* player) {
 }
 void recordTrailPress(PlayLayer* play, PlayerObject* player) {
     PulsePlay::recordPress(play,player);
+}
+void refreshPlayHud(PlayLayer* play, float dt) {
+    PulsePlay::refreshHud(play,dt);
 }
 }
 
