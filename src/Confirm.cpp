@@ -1,19 +1,29 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include "Config.hpp"
 using namespace geode::prelude;
+
 namespace {
-WeakRef<PauseLayer> currentPause;
+    PauseLayer* currentPause = nullptr;
 }
 
 void pulse::refreshPauseVisibility() {
-    if (auto pause = currentPause.lock()) pause->setVisible(!Config::get().hidePause);
+    if (currentPause) {
+        currentPause->setVisible(!Config::get().hidePause);
+    }
 }
 
-class $modify(PulsePause,PauseLayer) {
+class $modify(PulsePause, PauseLayer) {
     void customSetup() override {
         PauseLayer::customSetup();
         currentPause = this;
         pulse::refreshPauseVisibility();
+    }
+
+    void onExit() override {
+        if (currentPause == this) {
+            currentPause = nullptr;
+        }
+        PauseLayer::onExit();
     }
     template<class F> void confirm(char const* prompt,F action) {
         Ref<PauseLayer> owner=this;
