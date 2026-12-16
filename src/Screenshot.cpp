@@ -1,4 +1,5 @@
 #include <Geode/Geode.hpp>
+#include <asp/fs/std.hpp>
 #include <windows.h>
 #include <chrono>
 #include <filesystem>
@@ -41,10 +42,14 @@ void capture(CCNode* overlay,int mode) {
     if(!image) {Notification::create("Screenshot readback failed")->show();return;}
     bool saved=false,copied=false;
     if(mode!=1) {
-        auto dir=Mod::get()->getSaveDir()/"screenshots";std::error_code ec;
-        std::filesystem::create_directories(dir,ec);
-        auto tick=std::chrono::system_clock::now().time_since_epoch().count();
-        if(!ec) saved=image->saveToFile((dir/(std::to_string(tick)+".png")).string().c_str());
+        auto directory = (Mod::get()->getSaveDir()/"screenshots").toStdPath();
+        if (directory.isOk()) {
+            auto const& dir = directory.unwrap();
+            std::error_code ec;
+            std::filesystem::create_directories(dir,ec);
+            auto tick=std::chrono::system_clock::now().time_since_epoch().count();
+            if (!ec) saved=image->saveToFile((dir/(std::to_string(tick)+".png")).string().c_str());
+        }
     }
     if(mode!=2) copied=copyImage(image);
     image->release();

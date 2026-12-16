@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.4.21 — Preview
+
+- Updated the live HUD readouts for smoother display and removed the jump-press dot.
+- Includes the 2.2091 / Geode 6 compatibility work, revised six-column console, StartPos behavior, hitbox trails, HUD refinements, practice tools, and configurable bypass and display settings from the intervening source previews.
+- Integrated the new red Pulse icon, Geode listing metadata and development disclosure.
+
+## v0.4.20 — Preview
+
+- Added jump-press markers and Quick Chests and preserved authored StartPos gravity.
+
+## v0.4.19 — Preview
+
+- Addressed attempt and HUD behavior on Geometry Dash 2.2091.
+
+## v0.4.18 — Preview
+
+- Migrated the project build and game bindings to Geometry Dash 2.2091 and Geode 6.
+
 ## v0.4.0 — Preview
 
 - Added StartPos cycling with keyboard controls and bottom arrows.

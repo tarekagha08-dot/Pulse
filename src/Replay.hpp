@@ -8,6 +8,7 @@
 #include <sstream>
 #include <vector>
 #include <Geode/Geode.hpp>
+#include <asp/fs/std.hpp>
 namespace pulse {
 struct Replay {
     enum Mode { Idle, Record, Play };
@@ -19,24 +20,31 @@ struct Replay {
     std::vector<Event> events;
     std::string name="practice";
     static Replay& get() { static Replay r; return r; }
-    static std::filesystem::path folder() { return geode::Mod::get()->getSaveDir()/"replays"; }
-    std::filesystem::path path() const {return folder()/(name+".pulse");}
+    static asp::fs::Path folder() { return geode::Mod::get()->getSaveDir()/"replays"; }
+    asp::fs::Path path() const {return folder()/(name+".pulse");}
     bool setName(std::string s) {
         if(s.empty() || s.size()>48 || !std::all_of(s.begin(),s.end(),[](unsigned char c){return std::isalnum(c)||c=='-'||c=='_';})) return false;
         name=std::move(s);return true;
     }
     bool save() const {
         if(events.empty()) return false;
-        std::error_code ec; std::filesystem::create_directories(folder(),ec);
-        auto tmp=path(); tmp+=".tmp";
+        auto target = path().toStdPath();
+        if (target.isErr()) return false;
+        auto filename = std::move(target).unwrap();
+        std::error_code ec;
+        std::filesystem::create_directories(filename.parent_path(),ec);
+        if (ec) return false;
+        auto tmp=filename; tmp+=".tmp";
         std::ofstream out(tmp,std::ios::trunc); out<<"PULSE1\n"<<std::setprecision(17);
         for(auto& e:events) out<<e.t<<' '<<e.button<<' '<<e.down<<' '<<e.first<<'\n';
         out.close(); if(!out) return false;
-        std::filesystem::rename(tmp,path(),ec);return !ec;
+        std::filesystem::rename(tmp,filename,ec);return !ec;
     }
     bool load() {
         if(active!=Idle) return false;
-        std::ifstream in(path());std::string header; std::getline(in,header);
+        auto filename = path().toStdPath();
+        if (filename.isErr()) return false;
+        std::ifstream in(filename.unwrap());std::string header; std::getline(in,header);
         if(header!="PULSE1") return false;
         std::vector<Event> parsed;
         for(std::string line;std::getline(in,line);) {

@@ -1,13 +1,13 @@
 {
-  "geode": "5.11.2",
+  "geode": "6.0.0",
   "gd": {
-    "win": "2.2081"
+    "win": "2.2091"
   },
   "id": "pulse.practicekit",
   "name": "Pulse",
-  "version": "v0.4.0",
+  "version": "v0.4.21",
   "developer": "Pulse contributors",
-  "description": "A local practice toolkit with noclip, collision feedback, StartPos switching, replay, and an adjustable HUD.",
+  "description": "A practice and gameplay toolkit with noclip, hitboxes, StartPos switching, replay, HUD customization, and bypass controls.",
   "links": {
     "source": "https://github.com/tarekagha08-dot/Pulse"
   },
