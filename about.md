@@ -22,6 +22,6 @@ Discord integration sends an F10 toggle and cannot read Discord's voice state. S
 
 This v0.4.0 preview targets Windows x64, Geometry Dash 2.2081 and Geode 5.11.2. Other platforms and game versions are not claimed to be supported. Some runtime behavior and compatibility with other mods still require verification.
 
-The code is MIT-licensed. AI coding tools were used during development. Please report reproducible problems through the [GitHub issue tracker](https://github.com/tarekagha08-dot/Pulse/issues).
+The code is MIT-licensed. I designed this mod and directed its development. AI tools were used to help write the C++ implementation, since C++ isn't my primary language (I mostly work in Python). I tested the mod in-game and reviewed the code I shipped. Please report reproducible problems through the [GitHub issue tracker](https://github.com/tarekagha08-dot/Pulse/issues).
 
 [Source code and build instructions](https://github.com/tarekagha08-dot/Pulse)
