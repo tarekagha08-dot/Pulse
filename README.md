@@ -9,7 +9,7 @@ Pulse currently targets the newest version of Geometry Dash! And it is also curr
 ## First run
 **Noclip** Many features including noclip are very useful for quality of life and just general enjoyment in the game, I would recommend trying out noclip to learn levels if you have never used it before. **Speedhack** Changes the games speed through latching and it slows the game down and speeds it up. 
 
-The gameplay slider scales simulation time from 25–200%. Music tempo stays at its original rate. The Automation section cycles the optional noclip shortcut through unbound, F6, F7 and F8. The HUD shows the run counter, prevented deaths and clean-update percentage. Show HUD controls the Pulse labels. Enable Jumps or Replay state to show those values during a run. Each metric has its own switch and six screen anchors. Labels sharing an anchor stack automatically. Fresh installs start with the HUD hidden. Previous settings are respected.
+Speedhack gives u between 0.1x and 10x speed. The Automation section cycles the optional noclip shortcut through unbound, F6, F7 and F8. The HUD shows the run counter, prevented deaths and clean-update percentage. Show HUD controls the Pulse labels. Enable Jumps or Replay state to show those values during a run. Each metric has its own switch and six screen anchors. Labels sharing an anchor stack automatically. Fresh installs start with the HUD hidden. Previous settings are respected.
 
 ### Discord on Windows
 Pulse also offers an Auto-Deafen feature where you can set the percentage at which the mod will trigger your deafen through a set key bind with the Discord app or site. This, however, currently cannot read whether or not you are already deafened, so manual toggles could change how the feature works for you. 
